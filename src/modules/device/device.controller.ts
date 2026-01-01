@@ -18,15 +18,16 @@ class DeviceController {
   // Add New Device
   public static addDevice = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
-      const { deviceType, sn, plantId } = req.body;
+      const { deviceType, sn, plantId ,dsn} = req.body;
       let user = req.user;
-      if (!deviceType || !sn || !plantId)
+      if (!deviceType || !sn || !plantId || deviceType==="INVERTER" && !dsn)
         return next(HttpError.missingParameters("All fields are required! "));
-      const device :any = await DeviceServices.addDeviceService(
+      const device: any = await DeviceServices.addDeviceService(
         deviceType,
         sn,
         plantId,
-        user
+        user,
+        dsn
       );
       if (device) {
         return sendResponse(
@@ -37,7 +38,13 @@ class DeviceController {
           "success"
         );
       }
-      return sendResponse(res, 409, "Failed to bind device to plant on cloud platform", [], "failed");
+      return sendResponse(
+        res,
+        409,
+        "Failed to bind device to plant on cloud platform",
+        [],
+        "failed"
+      );
     }
   );
   // Get Device By Sn
@@ -130,7 +137,7 @@ class DeviceController {
 
       if (device) {
         return sendResponse(res, 200, "Device data", device, "success");
-      }
+      } 
       return sendResponse(res, 200, "Device data", [], "success");
     }
   );
@@ -414,7 +421,9 @@ class DeviceController {
       }
 
       if (!settings || Object.keys(settings).length === 0) {
-        return next(HttpError.badRequest("At least one setting must be provided"));
+        return next(
+          HttpError.badRequest("At least one setting must be provided")
+        );
       }
 
       const result = await DeviceServices.updateGeneratorSettingsService(
@@ -490,12 +499,19 @@ class DeviceController {
           user
         );
 
-        if (!deviceReport || !Array.isArray(deviceReport) || deviceReport.length === 0) {
+        if (
+          !deviceReport ||
+          !Array.isArray(deviceReport) ||
+          deviceReport.length === 0
+        ) {
           return next(HttpError.notFound("No report data found"));
         }
 
         // Generate filename with timestamp
-        const timestamp = new Date().toISOString().replace(/[:.]/g, "-").split("T")[0];
+        const timestamp = new Date()
+          .toISOString()
+          .replace(/[:.]/g, "-")
+          .split("T")[0];
         const filename = `device-report-${sn}-${timestamp}`;
 
         if (format.toLowerCase() === "csv") {
@@ -529,7 +545,7 @@ class DeviceController {
 
           // Get headers from first row
           const headers = Object.keys(deviceReport[0]);
-          
+
           // Format headers with proper capitalization
           const formattedHeaders = headers.map((header) => {
             return header

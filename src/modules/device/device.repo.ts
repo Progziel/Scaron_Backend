@@ -17,10 +17,11 @@ class DeviceRepo {
     deviceType: DeviceType,
     sn: string,
     plantId: string,
-    customerId: string
+    customerId: string,
+    dsn?: string
   ) {
     const device = await prisma.device.create({
-      data: { deviceType, sn, plantId, customerId },
+      data: { deviceType, sn, plantId, customerId,dsn:deviceType==="INVERTER"?dsn:"" },
     });
     return device;
   }

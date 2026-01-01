@@ -7,6 +7,7 @@ model Device {
   plantId              String
   plant                Plant                  @relation("plant", fields: [plantId], references: [id], onDelete: Cascade)
   sn                   String                 @unique
+  dsn                  String                 @default("")                
   deviceType           DeviceType
   ThirdPartyDeviceData ThirdPartyDeviceData[]
 

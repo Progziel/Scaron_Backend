@@ -507,7 +507,6 @@ export const plantsAlertById = async (
 // ✅ Config
 const BASE_URL = "https://eu.uzenergy-portal.com"; // or https://www.uzenergy-portal.com
 
-
 export async function getBatteryDeviceData(
   sn: string,
   date: string,
@@ -1696,6 +1695,51 @@ export const getGroupDetail = async (MemberID: string, GroupAutoID: string) => {
     return response.data;
   } catch (error: any) {
     console.error("Error fetching Group Detail:", error);
+    throw error;
+  }
+};
+// Function to delete datalogger
+export const deleteDatalogger = async (
+  MemberID: string,
+  GroupAutoID: string,
+  DataloggerID: string
+): Promise<ApiResponse> => {
+  const Sign = await getSign(
+    MemberID,
+    process.env.MONITOR_ACCOUNT_PASSWORD as string
+  );
+
+  if (Sign.status === false) {
+    throw new Error(Sign?.message || "Sign is required");
+  }
+
+  const data = new FormData();
+  data.append("MemberID", MemberID);
+  data.append("GroupAutoID", GroupAutoID);
+  data.append("DataloggerID", DataloggerID);
+  data.append("Sign", Sign);
+
+  console.log("MemberID", MemberID);
+  console.log("GroupAutoID", GroupAutoID);
+  console.log("DataloggerID", DataloggerID);
+  console.log("Sign", Sign);
+
+  const config = {
+    method: "post" as const,
+    maxBodyLength: Infinity,
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/deleteDatalogger`,
+    headers: {
+      "Content-Type": "multipart/form-data",
+      ...data.getHeaders(),
+    },
+    data,
+  };
+
+  try {
+    const response: AxiosResponse<ApiResponse> = await axios.request(config);
+    return response.data;
+  } catch (error) {
+    console.error("Error deleting datalogger:", error);
     throw error;
   }
 };

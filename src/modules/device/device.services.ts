@@ -13,6 +13,7 @@ import {
   createLogs,
   getHybridLine,
   getBatteryDeviceData,
+  deleteDatalogger,
 } from "../../imports";
 import DeviceRepo from "./device.repo";
 import PlantRepo from "../plant/plant.repo";
@@ -32,7 +33,8 @@ class DeviceService {
     deviceType: DeviceType,
     sn: string,
     plantId: string,
-    user: User
+    user: User,
+    dsn?: string
   ) => {
     if (user && user.allowDeviceCreation === false) {
       throw HttpError.forbidden("You don't have permission to create device");
@@ -55,7 +57,8 @@ class DeviceService {
         deviceType,
         sn,
         plantId,
-        customerId
+        customerId,
+        dsn
       );
       await createLogs({
         userId: user.id,
@@ -301,34 +304,41 @@ class DeviceService {
     if (!device) throw new HttpError("Device not found", "not found", 404);
 
     if (device.deviceType === "BATTERY") {
-      let batteryData = await getBatteryDeviceData(device.sn,new Date().toISOString().split("T")[0]);
+      let batteryData = await getBatteryDeviceData(
+        device.sn,
+        new Date().toISOString().split("T")[0]
+      );
       logger("batteryData", batteryData);
-      
+
       // Extract the first record from the response
       const record = batteryData?.result?.records?.[0];
-      
+
       // Map battery data based on whether it's Low Voltage or High Voltage battery
-      const batteryPower = record?.power !== undefined 
-        ? parseFloat(record.power) || 0  // High Voltage Battery
-        : parseFloat(record?.POWER_1 || 0);  // Low Voltage Battery
-      
-      const dischargeEnergy = record?.batteryDischg !== undefined
-        ? parseFloat(record.batteryDischg) || 0  // High Voltage Battery (cumulative)
-        : parseFloat(record?.DH_TODAY || 0);  // Low Voltage Battery (today)
-      
-      const chargeEnergy = record?.batteryChg !== undefined
-        ? parseFloat(record.batteryChg) || 0  // High Voltage Battery (cumulative)
-        : parseFloat(record?.CH_TODAY || 0);  // Low Voltage Battery (today)
-      
-      const soc = record?.soc !== undefined
-        ? parseFloat(record.soc) || 0  // High Voltage Battery
-        : parseFloat(record?.SOC_1 || 0);  // Low Voltage Battery
-      
+      const batteryPower =
+        record?.power !== undefined
+          ? parseFloat(record.power) || 0 // High Voltage Battery
+          : parseFloat(record?.POWER_1 || 0); // Low Voltage Battery
+
+      const dischargeEnergy =
+        record?.batteryDischg !== undefined
+          ? parseFloat(record.batteryDischg) || 0 // High Voltage Battery (cumulative)
+          : parseFloat(record?.DH_TODAY || 0); // Low Voltage Battery (today)
+
+      const chargeEnergy =
+        record?.batteryChg !== undefined
+          ? parseFloat(record.batteryChg) || 0 // High Voltage Battery (cumulative)
+          : parseFloat(record?.CH_TODAY || 0); // Low Voltage Battery (today)
+
+      const soc =
+        record?.soc !== undefined
+          ? parseFloat(record.soc) || 0 // High Voltage Battery
+          : parseFloat(record?.SOC_1 || 0); // Low Voltage Battery
+
       return {
-        Battery: batteryPower,  // Current battery power (W)
-        LoadConsumed: dischargeEnergy,  // Discharge energy
-        ChargeEnergy: chargeEnergy,  // Charge energy (additional field)
-        SOC: soc,  // State of Charge (%)
+        Battery: batteryPower, // Current battery power (W)
+        LoadConsumed: dischargeEnergy, // Discharge energy
+        ChargeEnergy: chargeEnergy, // Charge energy (additional field)
+        SOC: soc, // State of Charge (%)
         deviceType: device?.deviceType,
       };
     }
@@ -337,7 +347,7 @@ class DeviceService {
       device.sn,
       device.customer.email
     );
-    
+
     // logger("deviceDetails", deviceDetails);
 
     // Check if Generator Port is enabled (Register 0x2122 / 8482)
@@ -352,13 +362,19 @@ class DeviceService {
         device.customer.email,
         ["2122"] // 0x2122 = GEN Port register
       );
-      
+
       // Check if Generator Port register value is 1 (Generator mode)
       // const genPortValue = generatorPortData?.data?.["Generator Setting"]?.["GEN Port"]?.value;
       const genPortValue = 1;
       isGeneratorEnabled = genPortValue === 1;
-      
-      logger(`🔌 Generator Port Check for ${device.sn}: ${isGeneratorEnabled ? 'ENABLED (value=1)' : 'DISABLED (value=' + genPortValue + ')'}`);
+
+      logger(
+        `🔌 Generator Port Check for ${device.sn}: ${
+          isGeneratorEnabled
+            ? "ENABLED (value=1)"
+            : "DISABLED (value=" + genPortValue + ")"
+        }`
+      );
     } catch (error) {
       logger("⚠️ Could not read Generator Port register, assuming disabled");
       isGeneratorEnabled = false;
@@ -413,6 +429,42 @@ class DeviceService {
   public static deleteDeviceService = async (userId: string, sn: string) => {
     const checkDevice = await DeviceRepo.checkDeviceRepo(sn);
     if (!checkDevice) throw new HttpError("Device not found", "not found", 404);
+
+    // Call external API to delete datalogger
+    const memberID = checkDevice.customer?.email;
+    const groupAutoID = checkDevice.plant?.AutoId;
+    // User requested to use DSN (Datalogger SN) for DataloggerID parameter
+    // Fallback to SN if DSN is not available
+    const dataloggerID = checkDevice.dsn || sn;
+
+    // console.log("memberId", memberID);
+    // console.log("groupAutoID", groupAutoID);
+
+    if (memberID && groupAutoID) {
+      try {
+        const result = await deleteDatalogger(
+          memberID,
+          groupAutoID,
+          dataloggerID
+        );
+        if (result && result.status === false) {
+          throw new Error("External API returned status: false");
+        }
+      } catch (error: any) {
+        logger("Error deleting datalogger from external system:", error);
+        throw new HttpError(
+          `Failed to delete device from Power Station: ${error.message}`,
+          "external-api-error",
+          500
+        );
+      }
+    } else {
+      logger("Skipping external delete: MemberID or GroupAutoID missing", {
+        memberID,
+        groupAutoID,
+        sn,
+      });
+    }
 
     const device = await DeviceRepo.deleteDeviceRepo(userId, sn);
 
@@ -594,18 +646,44 @@ class DeviceService {
       const { readInverterModbusRegisters } = await import(
         "../../helpers/thirdParty"
       );
-      
+
       // Read all generator-related registers
       const generatorRegisters = [
         // Settings
-        "2122", "2156", "2157", "2158", "2159", "215A", "215B", "215C", "215D", "215E",
+        "2122",
+        "2156",
+        "2157",
+        "2158",
+        "2159",
+        "215A",
+        "215B",
+        "215C",
+        "215D",
+        "215E",
         // Runtime Data
-        "136A", "136B", "136D", "136F", "1370", "1372", "1374", "1375", "1377",
-        "1379", "137A", "137C",
+        "136A",
+        "136B",
+        "136D",
+        "136F",
+        "1370",
+        "1372",
+        "1374",
+        "1375",
+        "1377",
+        "1379",
+        "137A",
+        "137C",
         // Summary Data
-        "13C4", "13C6", "13C8", "13CA", "13CC", "13CE", "13D0", "13D2"
+        "13C4",
+        "13C6",
+        "13C8",
+        "13CA",
+        "13CC",
+        "13CE",
+        "13D0",
+        "13D2",
       ];
-      
+
       const generatorData = await readInverterModbusRegisters(
         sn,
         memberId,
@@ -647,7 +725,10 @@ class DeviceService {
         },
         genPort: {
           value: genPort,
-          description: ["Disable", "Generator Input", "Smart Load", "Inverter Input"][genPort] || "Unknown",
+          description:
+            ["Disable", "Generator Input", "Smart Load", "Inverter Input"][
+              genPort
+            ] || "Unknown",
         },
         genForce: {
           value: genForce,
@@ -680,16 +761,23 @@ class DeviceService {
           phaseL1WattSum: summary?.["Phase L1 watt sum"]?.value ?? 0,
           phaseL2WattSum: summary?.["Phase L2 watt sum"]?.value ?? 0,
           phaseL3WattSum: summary?.["Phase L3 watt sum"]?.value ?? 0,
-          phaseL1ApparentPowerSum: summary?.["Phase L1 apparent power sum"]?.value ?? 0,
-          phaseL2ApparentPowerSum: summary?.["Phase L2 apparent power sum"]?.value ?? 0,
-          phaseL3ApparentPowerSum: summary?.["Phase L3 apparent power sum"]?.value ?? 0,
+          phaseL1ApparentPowerSum:
+            summary?.["Phase L1 apparent power sum"]?.value ?? 0,
+          phaseL2ApparentPowerSum:
+            summary?.["Phase L2 apparent power sum"]?.value ?? 0,
+          phaseL3ApparentPowerSum:
+            summary?.["Phase L3 apparent power sum"]?.value ?? 0,
           todayEnergySum: summary?.["Generator today energy sum"]?.value ?? 0,
           totalEnergySum: summary?.["Generator total energy sum"]?.value ?? 0,
         },
-        status: isEnabled 
-          ? "Generator is ENABLED and operational" 
-          : !isPortGenerator 
-          ? `Generator port not configured (current: ${["Disable", "Generator Input", "Smart Load", "Inverter Input"][genPort]})` 
+        status: isEnabled
+          ? "Generator is ENABLED and operational"
+          : !isPortGenerator
+          ? `Generator port not configured (current: ${
+              ["Disable", "Generator Input", "Smart Load", "Inverter Input"][
+                genPort
+              ]
+            })`
           : "Generator is forced OFF",
       };
     } catch (error: any) {
@@ -715,18 +803,18 @@ class DeviceService {
       );
 
       // Write to Generator Dry force ON/OFF register (2156)
-      const result = await writeInverterModbusRegisters(
-        sn,
-        memberId,
-        { "2156": mode }
-      );
+      const result = await writeInverterModbusRegisters(sn, memberId, {
+        "2156": mode,
+      });
 
       // Log the action
       await createLogs({
         userId: user.id,
         action: "GENERATOR_CONTROL",
         logType: LogType.MODBUS_WRITE_REGISTERS,
-        description: `Generator control set to ${["Auto", "On", "Off"][mode]} for device ${sn}`,
+        description: `Generator control set to ${
+          ["Auto", "On", "Off"][mode]
+        } for device ${sn}`,
         logData: {
           sn,
           memberId,
@@ -740,7 +828,9 @@ class DeviceService {
         ...result,
         mode,
         modeDescription: ["Auto", "On", "Off"][mode],
-        message: `Generator ${["Auto", "On", "Off"][mode]} command sent. Result will arrive via callback.`,
+        message: `Generator ${
+          ["Auto", "On", "Off"][mode]
+        } command sent. Result will arrive via callback.`,
       };
     } catch (error: any) {
       logger("Error controlling generator:", error);
@@ -832,7 +922,8 @@ class DeviceService {
       return {
         ...result,
         updatedSettings: settings,
-        message: "Generator settings update command sent. Result will arrive via callback.",
+        message:
+          "Generator settings update command sent. Result will arrive via callback.",
       };
     } catch (error: any) {
       logger("Error updating generator settings:", error);
