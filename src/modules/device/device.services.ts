@@ -14,6 +14,7 @@ import {
   getHybridLine,
   getBatteryDeviceData,
   deleteDatalogger,
+  insertDatalogger,
 } from "../../imports";
 import DeviceRepo from "./device.repo";
 import PlantRepo from "../plant/plant.repo";
@@ -41,9 +42,11 @@ class DeviceService {
     }
     //check plant exists
     const plant = await DeviceRepo.getPlantByIdRepo(plantId);
+    console.log("plant",plant)
     if (!plant) throw new HttpError("Plant does not exist", "not-found", 404);
     // check device exists
     const device = await DeviceRepo.checkDeviceRepo(sn);
+    console.log("")
     if (device) throw new HttpError("Device already exists", "conflict", 409);
     // bind device to plant on cloud platform
     const bind: any =
@@ -52,6 +55,26 @@ class DeviceService {
     // const deviceDetails = await getDeviceBySN(sn, plant.customer.email);
     // logger("bind", bind, plant.customer.email, plant.AutoId || "", sn);
     if (bind.status || deviceType === "BATTERY") {
+      if (deviceType !== "BATTERY") {
+        try {
+          const dataloggerId = dsn || sn;
+          const dataloggerBind = await insertDatalogger(
+            plant.customer.email,
+            plant.AutoId || "",
+            dataloggerId
+          );
+          if (dataloggerBind && dataloggerBind.status === false) {
+            throw new Error("External API returned status: false");
+          }
+        } catch (error: any) {
+          logger("Error adding datalogger to external system:", error);
+          throw new HttpError(
+            `Failed to add datalogger to Power Station: ${error.message}`,
+            "external-api-error",
+            500
+          );
+        }
+      }
       const customerId = plant.customerId;
       const add = await DeviceRepo.addDeviceRepo(
         deviceType,

@@ -385,6 +385,48 @@ export const insertInverterInfo = async (
   }
 };
 
+// Power Station Add Datalogger
+export const insertDatalogger = async (
+  MemberID: string,
+  GroupAutoID: string,
+  DataloggerID: string
+): Promise<ApiResponse> => {
+  const Sign = await getSign(
+    MemberID,
+    process.env.MONITOR_ACCOUNT_PASSWORD as string
+  );
+  if (Sign.status === false) {
+    throw new Error(Sign?.message || "Sign is required");
+  }
+
+  const data = new FormData();
+  data.append("MemberID", MemberID);
+  data.append("GroupAutoID", GroupAutoID);
+  data.append("DataloggerID", DataloggerID);
+  data.append("Sign", Sign);
+
+  console.log("hahaha zd", MemberID, GroupAutoID, DataloggerID, Sign);
+  const config = {
+    method: "post" as const,
+    maxBodyLength: Infinity,
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/insertDatalogger`,
+    headers: {
+      "Content-Type": "multipart/form-data",
+      ...data.getHeaders(),
+    },
+    data,
+  };
+
+  try {
+    const response: AxiosResponse<ApiResponse> = await axios.request(config);
+    logger("insertDatalogger response", response.data);
+    return response.data;
+  } catch (error) {
+    console.error("Error inserting datalogger:", error);
+    throw error;
+  }
+};
+
 // Get Device By Sn
 // Function to get inverter detail
 export const getDeviceBySN = async (
@@ -1698,6 +1740,51 @@ export const getGroupDetail = async (MemberID: string, GroupAutoID: string) => {
     throw error;
   }
 };
+// Function to delete inverter info
+export const deleteInverterInfo = async (
+  MemberID: string,
+  GroupAutoID: string,
+  DataloggerID: string,
+  providedSign?: any
+): Promise<ApiResponse> => {
+  let Sign = providedSign;
+
+  if (!Sign) {
+    Sign = await getSign(
+      MemberID,
+      process.env.MONITOR_ACCOUNT_PASSWORD as string
+    );
+
+    if (Sign.status === false) {
+      throw new Error(Sign?.message || "Sign is required");
+    }
+  }
+
+  const data = new FormData();
+  data.append("MemberID", MemberID);
+  data.append("GroupAutoID", GroupAutoID);
+  data.append("DataloggerID", DataloggerID);
+  data.append("Sign", Sign);
+
+  const config = {
+    method: "post" as const,
+    maxBodyLength: Infinity,
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/deleteInverterInfo`,
+    headers: {
+      ...data.getHeaders(),
+    },
+    data,
+  };
+
+  try {
+    const response: AxiosResponse<ApiResponse> = await axios.request(config);
+    return response.data;
+  } catch (error) {
+    console.error("Error deleting inverter info:", error);
+    throw error;
+  }
+};
+
 // Function to delete datalogger
 export const deleteDatalogger = async (
   MemberID: string,
@@ -1711,6 +1798,16 @@ export const deleteDatalogger = async (
 
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
+  }
+
+  // Also hit Delete Inverter API as requested
+  try {
+    await deleteInverterInfo(MemberID, GroupAutoID, DataloggerID, Sign);
+  } catch (error) {
+    console.error(
+      "Optional Delete Inverter failed, proceeding with datalogger deletion:",
+      error
+    );
   }
 
   const data = new FormData();
@@ -1729,7 +1826,6 @@ export const deleteDatalogger = async (
     maxBodyLength: Infinity,
     url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/deleteDatalogger`,
     headers: {
-      "Content-Type": "multipart/form-data",
       ...data.getHeaders(),
     },
     data,
