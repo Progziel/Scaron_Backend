@@ -108,7 +108,10 @@ class PlantService {
       throw HttpError.notFound("User not found");
     }
     // 1️ Get all child installers recursively
-    let userIdsList: any[] = await PlantRepo.getChildrenRecursively(userId, null);
+    let userIdsList: any[] = await PlantRepo.getChildrenRecursively(
+      userId,
+      null
+    );
     userIdsList.push({
       id: getUser.id,
       email: getUser.email,
@@ -308,36 +311,34 @@ class PlantService {
     const inverterSns = new Set(inverters.map((inv: any) => inv.sn));
 
     // Filter and map only matching records where GoodsID matches sn
-    let filtered = InverterList.AllInverterList
-      .filter((device: any) => {
-        const goodsID = device?.GoodsID || "";
-        return inverterSns.has(goodsID);
-      })
-      .map((device: any) => ({
-        currentPower: device?.CurrPac || 0,
-        AutoID: device?.AutoID || "0",
-        status:
-          device?.Light === 1
-            ? "ONLINE"
-            : device?.Light == 2
-            ? "FAULT"
-            : device?.Light == 3
-            ? "STANDBY"
-            : device?.Light == 4
-            ? "OFFLINE"
-            : "UNKNOWN",
-        GoodsID: device?.GoodsID || "",
-        ModelName: device?.ModelName || "",
-        GoodsName: device?.GoodsName || "",
-        todayYield: device?.EToday || 0,
-        totalYield: device?.ETotal || 0,
-        generationTime: device?.Htotal || "",
-        DataTime: device?.DataTime || "",
-        capacity: device?.Capacity || 0,
-        deviceType: device?.DeviceType || "GRID",
-        customerEmail: email,
-      }));
-// logger("filtered", filtered);
+    let filtered = InverterList.AllInverterList.filter((device: any) => {
+      const goodsID = device?.GoodsID || "";
+      return inverterSns.has(goodsID);
+    }).map((device: any) => ({
+      currentPower: device?.CurrPac || 0,
+      AutoID: device?.AutoID || "0",
+      status:
+        device?.Light === 1
+          ? "ONLINE"
+          : device?.Light == 2
+          ? "FAULT"
+          : device?.Light == 3
+          ? "STANDBY"
+          : device?.Light == 4
+          ? "OFFLINE"
+          : "UNKNOWN",
+      GoodsID: device?.GoodsID || "",
+      ModelName: device?.ModelName || "",
+      GoodsName: device?.GoodsName || "",
+      todayYield: device?.EToday || 0,
+      totalYield: device?.ETotal || 0,
+      generationTime: device?.Htotal || "",
+      DataTime: device?.DataTime || "",
+      capacity: device?.Capacity || 0,
+      deviceType: device?.DeviceType || "GRID",
+      customerEmail: email,
+    }));
+    // logger("filtered", filtered);
     return filtered;
   };
 
@@ -362,40 +363,77 @@ class PlantService {
         const record = device?.result?.records[0];
 
         // Determine status based on battery type (Low Voltage or High Voltage)
-        let status = "UNKNOWN";
+        let status = "OFFLINE"; // Default to OFFLINE if no records found for today
+        let Light = 4; // Default to 4 (OFFLINE)
 
-        // Check if it's a Low Voltage Battery (has M_STATUS_1 field)
-        if (record?.M_STATUS_1 !== undefined) {
-          const mStatus = parseInt(record.M_STATUS_1) || 0;
-          // Check for faults first (FAULT_1 through FAULT_6)
-          const hasFault =
-            (parseInt(record.FAULT_1) || 0) !== 0 ||
-            (parseInt(record.FAULT_2) || 0) !== 0 ||
-            (parseInt(record.FAULT_3) || 0) !== 0 ||
-            (parseInt(record.FAULT_4) || 0) !== 0 ||
-            (parseInt(record.FAULT_5) || 0) !== 0 ||
-            (parseInt(record.FAULT_6) || 0) !== 0;
+        if (record) {
+          // Check if it's a Low Voltage Battery (has M_STATUS_1 field)
+          if (record.M_STATUS_1 !== undefined) {
+            const mStatus = parseInt(record.M_STATUS_1) || 0;
+            // Check for faults first (FAULT_1 through FAULT_6)
+            const hasFault =
+              (parseInt(record.FAULT_1) || 0) !== 0 ||
+              (parseInt(record.FAULT_2) || 0) !== 0 ||
+              (parseInt(record.FAULT_3) || 0) !== 0 ||
+              (parseInt(record.FAULT_4) || 0) !== 0 ||
+              (parseInt(record.FAULT_5) || 0) !== 0 ||
+              (parseInt(record.FAULT_6) || 0) !== 0;
 
-          if (hasFault) {
-            status = "FAULT";
-          } else {
-            status =
-              mStatus === 1
-                ? "ONLINE"
-                : mStatus === 2
-                ? "FAULT"
-                : mStatus === 3
-                ? "STANDBY"
-                : mStatus === 4
-                ? "OFFLINE"
-                : "UNKNOWN";
+            if (hasFault || mStatus === 2) {
+              status = "FAULT";
+              Light = 2;
+            } else if (mStatus === 1) {
+              status = "ONLINE";
+              Light = 1;
+            } else if (mStatus === 3) {
+              status = "STANDBY";
+              Light = 3;
+            } else if (mStatus === 4) {
+              status = "OFFLINE";
+              Light = 4;
+            } else {
+              // If we have a record for today but M_STATUS_1 is weird,
+              // check if the record is very recent (within 15 mins)
+              // Handle potential record.time format issues
+              const recordDate = record.time ? new Date(record.time) : null;
+              const recordTime =
+                recordDate && !isNaN(recordDate.getTime())
+                  ? recordDate.getTime()
+                  : 0;
+              const currentTime = new Date().getTime();
+              if (recordTime > 0 && currentTime - recordTime < 15 * 60 * 1000) {
+                status = "ONLINE";
+                Light = 1;
+              } else {
+                status = "OFFLINE";
+                Light = 4;
+              }
+            }
           }
-        }
-        // Check if it's a High Voltage Battery (has faultStatus field)
-        else if (record?.faultStatus !== undefined) {
-          const faultStatus = parseInt(record?.faultStatus) || -1;
-          // For High Voltage: 0 = normal (ONLINE), other = fault
-          status = faultStatus === 0 ? "ONLINE" : "FAULT";
+          // Check if it's a High Voltage Battery (has faultStatus field)
+          else if (record.faultStatus !== undefined) {
+            const faultStatus = parseInt(record.faultStatus) || -1;
+            // For High Voltage: 0 = normal
+            if (faultStatus === 0) {
+              // Check recency
+              const recordDate = record.time ? new Date(record.time) : null;
+              const recordTime =
+                recordDate && !isNaN(recordDate.getTime())
+                  ? recordDate.getTime()
+                  : 0;
+              const currentTime = new Date().getTime();
+              if (recordTime > 0 && currentTime - recordTime < 15 * 60 * 1000) {
+                status = "ONLINE";
+                Light = 1;
+              } else {
+                status = "OFFLINE";
+                Light = 4;
+              }
+            } else {
+              status = "FAULT";
+              Light = 2;
+            }
+          }
         }
 
         // Extract power - Low Voltage uses POWER_1, High Voltage uses power
@@ -420,6 +458,7 @@ class PlantService {
           currentPower,
           AutoID: device?.sn || "",
           status,
+          Light,
           GoodsID: device?.sn || "0",
           ModelName: device?.ModelName || "",
           GoodsName: device?.GoodsName || "",

@@ -42,11 +42,11 @@ class DeviceService {
     }
     //check plant exists
     const plant = await DeviceRepo.getPlantByIdRepo(plantId);
-    console.log("plant",plant)
+    console.log("plant", plant);
     if (!plant) throw new HttpError("Plant does not exist", "not-found", 404);
     // check device exists
     const device = await DeviceRepo.checkDeviceRepo(sn);
-    console.log("")
+    console.log("");
     if (device) throw new HttpError("Device already exists", "conflict", 409);
     // bind device to plant on cloud platform
     const bind: any =
@@ -315,8 +315,19 @@ class DeviceService {
   public static getDeviceBySnService = async (user: any, sn: string) => {
     const device: any = await DeviceRepo.getDeviceByIdRepo(sn);
     if (!device) throw new HttpError("Device not found", "not found", 404);
-    // Get Device From third party
-    const deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
+
+    // Get Device From third party based on type
+    let deviceDetails: any;
+    if (device.deviceType === "BATTERY") {
+      const batteryData = await PlantServices.getBatteriesOfPlant(
+        device.customer.email,
+        [device.plant.AutoId]
+      );
+      deviceDetails =
+        batteryData.find((b: any) => b.GoodsID === device.sn) || {};
+    } else {
+      deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
+    }
 
     return deviceDetailFilter({ ...device, ...deviceDetails });
   };
@@ -995,8 +1006,18 @@ class DeviceService {
     let device = await DeviceRepo.getDeviceByIdRepo(sn);
     if (!device) throw new HttpError("Device not found", "not found", 404);
 
-    // Get device details from third party
-    let deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
+    // Get device details from third party based on type
+    let deviceDetails: any;
+    if (device.deviceType === "BATTERY") {
+      const batteryData = await PlantServices.getBatteriesOfPlant(
+        device.customer.email,
+        [device.plant.AutoId]
+      );
+      deviceDetails =
+        batteryData.find((b: any) => b.GoodsID === device.sn) || {};
+    } else {
+      deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
+    }
 
     // Fetch weather data if plant location is available
     let weatherData = null;
@@ -1011,14 +1032,22 @@ class DeviceService {
     // Filter and format the response
     let filteredData = {
       deviceId: device.id,
-      deviceName: deviceDetails.GoodsName || "",
+      deviceName: deviceDetails.GoodsName || deviceDetails.deviceName || "",
       serialNumber: deviceDetails.GoodsID || device.sn,
       deviceType: device.deviceType,
-      status: deviceDetails.Light || 0,
-      currentPower: parseFloat(deviceDetails.CurrPac || "0"),
-      todayGeneration: parseFloat(deviceDetails.EToday || "0"),
-      totalGeneration: parseFloat(deviceDetails.ETotal || "0"),
-      totalHours: parseFloat(deviceDetails.Htotal || "0"),
+      status: deviceDetails.Light !== undefined ? deviceDetails.Light : 4, // Default to 4 (OFFLINE)
+      currentPower: parseFloat(
+        deviceDetails.currentPower || deviceDetails.CurrPac || "0"
+      ),
+      todayGeneration: parseFloat(
+        deviceDetails.todayYield || deviceDetails.EToday || "0"
+      ),
+      totalGeneration: parseFloat(
+        deviceDetails.totalYield || deviceDetails.ETotal || "0"
+      ),
+      totalHours: parseFloat(
+        deviceDetails.totalHours || deviceDetails.Htotal || "0"
+      ),
       lastUpdate: deviceDetails.DataTime || null,
       plant: {
         id: device.plant?.id,
@@ -1026,6 +1055,7 @@ class DeviceService {
         autoId: device.plant?.AutoId,
       },
       weather: weatherData || {},
+      soc: deviceDetails.soc || 0,
     };
 
     return filteredData;
