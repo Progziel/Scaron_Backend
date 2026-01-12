@@ -476,14 +476,14 @@ class DeviceService {
 
     if (memberID && groupAutoID) {
       try {
-        const result = await deleteDatalogger(
-          memberID,
-          groupAutoID,
-          dataloggerID
-        );
-        if (result && result.status === false) {
-          throw new Error("External API returned status: false");
-        }
+        // const result = await deleteDatalogger(
+        //   memberID,
+        //   groupAutoID,
+        //   dataloggerID
+        // );
+        // if (result && result.status === false) {
+        //   throw new Error("External API returned status: false");
+        // }
       } catch (error: any) {
         logger("Error deleting datalogger from external system:", error);
         throw new HttpError(
