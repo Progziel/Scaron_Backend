@@ -15,6 +15,7 @@ import {
   getBatteryDeviceData,
   deleteDatalogger,
   insertDatalogger,
+  deleteInverterInfo,
 } from "../../imports";
 import DeviceRepo from "./device.repo";
 import PlantRepo from "../plant/plant.repo";
@@ -42,72 +43,123 @@ class DeviceService {
     }
     //check plant exists
     const plant = await DeviceRepo.getPlantByIdRepo(plantId);
-    console.log("plant", plant);
     if (!plant) throw new HttpError("Plant does not exist", "not-found", 404);
+
     // check device exists
     const device = await DeviceRepo.checkDeviceRepo(sn);
-    console.log("");
     if (device) throw new HttpError("Device already exists", "conflict", 409);
+
     // bind device to plant on cloud platform
-    const bind: any =
-      deviceType !== "BATTERY" &&
-      (await insertInverterInfo(plant.customer.email, plant.AutoId || "", sn));
-    // const deviceDetails = await getDeviceBySN(sn, plant.customer.email);
-    // logger("bind", bind, plant.customer.email, plant.AutoId || "", sn);
-    if (bind.status || deviceType === "BATTERY") {
-      if (deviceType !== "BATTERY") {
-        try {
-          const dataloggerId = dsn || sn;
-          const dataloggerBind = await insertDatalogger(
-            plant.customer.email,
-            plant.AutoId || "",
-            dataloggerId
-          );
-          if (dataloggerBind && dataloggerBind.status === false) {
-            throw new Error("External API returned status: false");
-          }
-        } catch (error: any) {
-          logger("Error adding datalogger to external system:", error);
-          throw new HttpError(
-            `Failed to add datalogger to Power Station: ${error.message}`,
-            "external-api-error",
-            500
-          );
-        }
-      }
-      const customerId = plant.customerId;
-      const add = await DeviceRepo.addDeviceRepo(
-        deviceType,
-        sn,
-        plantId,
-        customerId,
-        dsn
-      );
-      await createLogs({
+    // const bind: any =
+    //   deviceType !== "BATTERY" &&
+    //   (await insertInverterInfo(plant.customer.email, plant.AutoId || "", sn));
+
+    const bind = await insertInverterInfo(
+      plant.customer.email,
+      plant.AutoId || "",
+      sn
+    );
+    
+    if (bind.status == false) {
+      createLogs({
         userId: user.id,
-        action: "Add New Device",
+        action: "Binding Device to external system",
         logType: LogType.DEVICE,
         logData: {
           deviceType: deviceType,
           sn: sn,
           plantId: plantId,
-          customerId: customerId,
+          customerId: plant.customerId,
         },
-        description:
-          "Device SN: " +
-          sn +
-          " added to Plant: " +
-          plant.name +
-          " by " +
-          user.email,
+        description: `Device SN: ${sn} binding to Plant: ${plant.name} by ${user.email}`,
       });
-      return {
-        ...add,
-        customerEmail: plant.customer.email,
-        // GoodsID: deviceDetails.GoodsID,
-      };
+      throw new HttpError("Failed to bind device", "external-api-error", 500);
     }
-    return null;
+
+    const newDevice = await DeviceRepo.addDeviceRepo(
+      deviceType,
+      sn,
+      plantId,
+      plant.customerId,
+      dsn
+    );
+
+    await createLogs({
+      userId: user.id,
+      action: "Add New Device",
+      logType: LogType.DEVICE,
+      logData: {
+        deviceType: deviceType,
+        sn: sn,
+        plantId: plantId,
+        customerId: plant.customerId,
+      },
+      description: `Device SN: ${sn} added to Plant: ${plant.name} by ${user.email}`,
+    });
+
+    // const deviceDetails = await getDeviceBySN(sn, plant.customer.email);
+    // logger("bind", bind, plant.customer.email, plant.AutoId || "", sn);
+    // if (bind.status || deviceType === "BATTERY") {
+    //   if (deviceType !== "BATTERY") {
+    //     try {
+    //       const dataloggerId = dsn || sn;
+    //       const dataloggerBind = await insertDatalogger(
+    //         plant.customer.email,
+    //         plant.AutoId || "",
+    //         dataloggerId
+    //       );
+    //       if (dataloggerBind && dataloggerBind.status === false) {
+    //         throw new Error("External API returned status: false");
+    //       }
+    //     } catch (error: any) {
+    //       logger("Error adding datalogger to external system:", error);
+    //       throw new HttpError(
+    //         `Failed to add datalogger to Power Station: ${error.message}`,
+    //         "external-api-error",
+    //         500
+    //       );
+    //     }
+    //   }
+
+    //   const customerId = plant.customerId;
+    //   const add = await DeviceRepo.addDeviceRepo(
+    //     deviceType,
+    //     sn,
+    //     plantId,
+    //     customerId,
+    //     dsn
+    //   );
+
+    //   await createLogs({
+    //     userId: user.id,
+    //     action: "Add New Device",
+    //     logType: LogType.DEVICE,
+    //     logData: {
+    //       deviceType: deviceType,
+    //       sn: sn,
+    //       plantId: plantId,
+    //       customerId: customerId,
+    //     },
+    //     description:
+    //       "Device SN: " +
+    //       sn +
+    //       " added to Plant: " +
+    //       plant.name +
+    //       " by " +
+    //       user.email,
+    //   });
+    //   return {
+    //     ...add,
+    //     customerEmail: plant.customer.email,
+    //     // GoodsID: deviceDetails.GoodsID,
+    //   };
+    // }
+
+    // return null;
+    return {
+      ...newDevice,
+      customerEmail: plant.customer.email,
+    };
   };
 
   // Helper function to fetch BATTERY devices
@@ -275,7 +327,7 @@ class DeviceService {
     // Apply search filter if provided
     if (search) {
       flatDevicesList = flatDevicesList.filter((device: any) =>
-        device.GoodsName?.toLowerCase().includes(search.toLowerCase())
+        device.GoodsID?.toLowerCase().includes(search.toLowerCase())
       );
     }
 
@@ -466,24 +518,21 @@ class DeviceService {
 
     // Call external API to delete datalogger
     const memberID = checkDevice.customer?.email;
-    const groupAutoID = checkDevice.plant?.AutoId;
+    const GoodsID = checkDevice.plant?.AutoId;
     // User requested to use DSN (Datalogger SN) for DataloggerID parameter
     // Fallback to SN if DSN is not available
-    const dataloggerID = checkDevice.dsn || sn;
+    // const dataloggerID = checkDevice.dsn || sn;
 
     // console.log("memberId", memberID);
     // console.log("groupAutoID", groupAutoID);
 
-    if (memberID && groupAutoID) {
+    if (memberID && sn) {
       try {
-        // const result = await deleteDatalogger(
-        //   memberID,
-        //   groupAutoID,
-        //   dataloggerID
-        // );
-        // if (result && result.status === false) {
-        //   throw new Error("External API returned status: false");
-        // }
+        const result = await deleteInverterInfo(memberID, sn);
+        if (result && result.status === false) {
+          throw new Error(`External API returned status: ${result.status}`);
+        }
+        logger("Datalogger deleted from external system", result);
       } catch (error: any) {
         logger("Error deleting datalogger from external system:", error);
         throw new HttpError(
@@ -493,11 +542,20 @@ class DeviceService {
         );
       }
     } else {
-      logger("Skipping external delete: MemberID or GroupAutoID missing", {
-        memberID,
-        groupAutoID,
-        sn,
-      });
+      try {
+        const result = await deleteInverterInfo(memberID, sn);
+        if (result && result.status === false) {
+          throw new Error(`External API returned status: ${result.status}`);
+        }
+        logger("Datalogger deleted from external system", result);
+      } catch (error: any) {
+        logger("Error deleting datalogger from external system:", error);
+        throw new HttpError(
+          `Failed to delete device from Power Station: ${error.message}`,
+          "external-api-error",
+          500
+        );
+      }
     }
 
     const device = await DeviceRepo.deleteDeviceRepo(userId, sn);

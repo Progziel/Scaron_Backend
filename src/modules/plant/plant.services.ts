@@ -296,6 +296,8 @@ class PlantService {
     // Get plant's inverters list from our database
     const inverters = await DeviceRepo.getDeviceListByPlantAutoIdRepo(plantId);
 
+    console.log("inverters", inverters);
+
     if (!inverters || inverters.length === 0) return [];
 
     const InverterList: any = await InvertersOfPlant(email, plantId);

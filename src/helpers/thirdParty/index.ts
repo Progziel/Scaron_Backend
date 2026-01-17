@@ -348,12 +348,11 @@ export const insertInverterInfo = async (
   GroupAutoID: string,
   GoodsID: string
 ): Promise<ApiResponse> => {
-  logger("\n\n\ncheck they are hilting Add device api \n\n");
+  logger("\n\n\n Hitting Openapi/insertInverterInfo endpoint \n\n");
   const Sign = await getSign(
     MemberID,
     process.env.MONITOR_ACCOUNT_PASSWORD as string
   );
-  // logger("Sign", Sign);
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
   }
@@ -377,7 +376,8 @@ export const insertInverterInfo = async (
 
   try {
     const response: AxiosResponse<ApiResponse> = await axios.request(config);
-    logger("response", response.data);
+    logger(config);
+    logger("response Test Insert inverter", response.data);
     return response.data;
   } catch (error) {
     console.error("Error inserting inverter info:", error);
@@ -1743,8 +1743,7 @@ export const getGroupDetail = async (MemberID: string, GroupAutoID: string) => {
 // Function to delete inverter info
 export const deleteInverterInfo = async (
   MemberID: string,
-  GroupAutoID: string,
-  DataloggerID: string,
+  GoodsID: string,
   providedSign?: any
 ): Promise<ApiResponse> => {
   let Sign = providedSign;
@@ -1762,18 +1761,17 @@ export const deleteInverterInfo = async (
 
   const data = new FormData();
   data.append("MemberID", MemberID);
-  data.append("GroupAutoID", GroupAutoID);
-  data.append("DataloggerID", DataloggerID);
+  data.append("GoodsID", GoodsID);
   data.append("Sign", Sign);
 
-  const config = {
-    method: "post" as const,
+  let config = {
+    method: "post",
     maxBodyLength: Infinity,
-    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/deleteInverterInfo`,
+    url: "http://www.cloudinverter.net/dist/server/api/CodeIgniter/index.php/OpenAPI/v1/Openapi/deleteInverterInfo",
     headers: {
       ...data.getHeaders(),
     },
-    data,
+    data: data,
   };
 
   try {
@@ -1802,12 +1800,9 @@ export const deleteDatalogger = async (
 
   // Also hit Delete Inverter API as requested
   try {
-    await deleteInverterInfo(MemberID, GroupAutoID, DataloggerID, Sign);
+    await deleteInverterInfo(MemberID, GroupAutoID, Sign);
   } catch (error) {
-    console.error(
-      "Optional Delete Inverter failed, proceeding with datalogger deletion:",
-      error
-    );
+    throw new Error("Delete Inverter Info failed");
   }
 
   const data = new FormData();

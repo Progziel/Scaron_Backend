@@ -18,10 +18,17 @@ class DeviceController {
   // Add New Device
   public static addDevice = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
-      const { deviceType, sn, plantId ,dsn} = req.body;
+      const { deviceType, sn, plantId, dsn } = req.body;
       let user = req.user;
-      if (!deviceType || !sn || !plantId || deviceType==="INVERTER" && !dsn)
+      if (
+        !deviceType ||
+        !sn ||
+        !plantId ||
+        (deviceType === "INVERTER" && !dsn)
+      ) {
         return next(HttpError.missingParameters("All fields are required! "));
+      }
+
       const device: any = await DeviceServices.addDeviceService(
         deviceType,
         sn,
@@ -29,21 +36,23 @@ class DeviceController {
         user,
         dsn
       );
-      if (device) {
+
+      if (!device) {
         return sendResponse(
           res,
-          201,
-          "Device added successfully",
-          device,
-          "success"
+          409,
+          "Failed to bind device to plant on cloud platform",
+          [],
+          "failed"
         );
       }
+
       return sendResponse(
         res,
-        409,
-        "Failed to bind device to plant on cloud platform",
-        [],
-        "failed"
+        201,
+        "Device added successfully",
+        device,
+        "success"
       );
     }
   );
@@ -137,7 +146,7 @@ class DeviceController {
 
       if (device) {
         return sendResponse(res, 200, "Device data", device, "success");
-      } 
+      }
       return sendResponse(res, 200, "Device data", [], "success");
     }
   );
@@ -209,12 +218,15 @@ class DeviceController {
     async (req: Request, res: Response, next: NextFunction) => {
       const userId = req.user.id;
       const { sn } = req.query;
-      if (!sn)
+      if (!sn) {
         return next(HttpError.missingParameters("Serial Number is required! "));
+      }
+
       const device: any = await DeviceServices.deleteDeviceService(
         userId,
         sn as string
       );
+
       if (device) {
         return sendResponse(res, 200, "Device deleted", device, "success");
       }
