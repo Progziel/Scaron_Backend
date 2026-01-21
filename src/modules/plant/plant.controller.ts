@@ -183,7 +183,7 @@ class PlantController {
     }
   );
 
-  // Get Analytics Count
+  // Get Analytics Count (uses optimized plant analytics summary)
   public static getAnalyticsCount = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const userId = req.user.id;
@@ -201,6 +201,41 @@ class PlantController {
       }
 
       return [];
+    }
+  );
+
+  // Get Plant Analytics Summary (NEW - Optimized)
+  public static getPlantAnalyticsSummary = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      const { userId } = req.query;
+      const userIdToUse = userId || req.user.id;
+      
+      const analytics = await PlantServices.getPlantAnalyticsSummaryService(
+        userIdToUse as string
+      );
+      
+      if (analytics) {
+        return sendResponse(
+          res,
+          200,
+          "Plant Analytics Summary fetched successfully",
+          analytics,
+          "success"
+        );
+      }
+
+      return sendResponse(
+        res,
+        200,
+        "No analytics data found",
+        {
+          currentPower: 0,
+          todayGeneration: 0,
+          totalGeneration: 0,
+          totalKwp: 0,
+        },
+        "success"
+      );
     }
   );
 

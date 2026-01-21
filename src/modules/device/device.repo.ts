@@ -162,6 +162,10 @@ class DeviceRepo {
         },
         deviceType: "INVERTER",
       },
+      include: {
+        customer: true,
+        plant: true,
+      },
     });
     if (!deviceList || deviceList.length === 0) return [];
     return deviceList;

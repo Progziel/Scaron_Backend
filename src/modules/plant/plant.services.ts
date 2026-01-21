@@ -309,37 +309,50 @@ class PlantService {
       return [];
     }
 
-    // Create a Set of SNs from our database for efficient matching
-    const inverterSns = new Set(inverters.map((inv: any) => inv.sn));
+    // Create a Map of SNs from our database for efficient matching and to get customer/plant info
+    const inverterMap = new Map(
+      inverters.map((inv: any) => [inv.sn, inv])
+    );
 
     // Filter and map only matching records where GoodsID matches sn
     let filtered = InverterList.AllInverterList.filter((device: any) => {
       const goodsID = device?.GoodsID || "";
-      return inverterSns.has(goodsID);
-    }).map((device: any) => ({
-      currentPower: device?.CurrPac || 0,
-      AutoID: device?.AutoID || "0",
-      status:
-        device?.Light === 1
-          ? "ONLINE"
-          : device?.Light == 2
-          ? "FAULT"
-          : device?.Light == 3
-          ? "STANDBY"
-          : device?.Light == 4
-          ? "OFFLINE"
-          : "UNKNOWN",
-      GoodsID: device?.GoodsID || "",
-      ModelName: device?.ModelName || "",
-      GoodsName: device?.GoodsName || "",
-      todayYield: device?.EToday || 0,
-      totalYield: device?.ETotal || 0,
-      generationTime: device?.Htotal || "",
-      DataTime: device?.DataTime || "",
-      capacity: device?.Capacity || 0,
-      deviceType: device?.DeviceType || "GRID",
-      customerEmail: email,
-    }));
+      return inverterMap.has(goodsID);
+    }).map((device: any) => {
+      // Get the database record for this inverter to access customer and plant info
+      const dbInverter = inverterMap.get(device?.GoodsID || "");
+
+      console.log("dbInverter===================CAPACITY", dbInverter);
+      // Calculate capacity properly - if third-party capacity is 0, try to get from model or set reasonable default
+      const capacity = dbInverter?.plant?.capacity || 0;
+      
+      return {
+        currentPower: device?.CurrPac || 0,
+        AutoID: device?.AutoID || "0",
+        status:
+          device?.Light === 1
+            ? "ONLINE"
+            : device?.Light == 2
+            ? "FAULT"
+            : device?.Light == 3
+            ? "STANDBY"
+            : device?.Light == 4
+            ? "OFFLINE"
+            : "UNKNOWN",
+        GoodsID: device?.GoodsID || "",
+        ModelName: device?.ModelName || "",
+        GoodsName: device?.GoodsName || "",
+        todayYield: device?.EToday || 0,
+        totalYield: device?.ETotal || 0,
+        generationTime: device?.Htotal || "",
+        DataTime: device?.DataTime || "",
+        capacity: capacity,
+        deviceType: "INVERTER", // Always return INVERTER type for inverters, not GRID
+        customerEmail: email,
+        customerName: dbInverter?.customer?.fullName || "",
+        address: dbInverter?.plant?.address || "",
+      };
+    });
     // logger("filtered", filtered);
     return filtered;
   };
@@ -585,33 +598,114 @@ class PlantService {
     return { message: "Failed to delete plant" };
   };
 
-  // Get Analytics Count
+  // Get Analytics Count - NEW OPTIMIZED VERSION
   public static getAnalyticsCountService = async (userId: string) => {
-    // Get under Users List
-    const usersList = await AuthRepo.getChildrenRecursively(userId, "CUSTOMER");
-    const emails = usersList.map((user: any) => user.email);
-    // Get Analytics From third Party user table
-    let thirdPartyData = await PlantRepo.getAnalyticsFromThirdParty(emails);
+    // Use the new optimized analytics summary
+    return await this.getPlantAnalyticsSummaryService(userId);
+  };
 
-    // Calculate cumulative values
-    const analytics = thirdPartyData.reduce(
-      (acc, record) => {
-        acc.currentPower += record.currentPower || 0;
-        acc.totalGeneration += record.totalGeneration || 0;
-        acc.todayGeneration += record.todayGeneration || 0;
-        acc.totalKwp += record.Kwp || 0;
+  // NEW: Get Plant Analytics Summary (Optimized - Fast)
+  // Calculates total currentPower, todayYield, capacity, totalYield from plants
+  public static getPlantAnalyticsSummaryService = async (userId: string) => {
+    let getUser = await AuthRepo.findById(userId);
+    if (!getUser) {
+      throw HttpError.notFound("User not found");
+    }
+
+    // Get all child users recursively
+    let userIdsList: any[] = await PlantRepo.getChildrenRecursively(
+      userId,
+      null
+    );
+    userIdsList.push({
+      id: getUser.id,
+      email: getUser.email,
+      role: getUser.role,
+    });
+
+    // Build user email list
+    const memberIds = userIdsList.map((child: any) => child.email);
+
+    // Fetch all monitoring users once
+    const monitorUsers = await getEndUserInfo();
+
+    // Filter only users present in both lists
+    const validMonitorUsers = monitorUsers.filter((u: any) =>
+      memberIds.includes(u.MemberID)
+    );
+
+    // Fetch all plant lists concurrently
+    const groupPromises = validMonitorUsers.map((user: any) =>
+      getGroupList(user.MemberID, user.Sign)
+    );
+
+    // Run all at once
+    const usersPlantLists = await Promise.allSettled(groupPromises);
+
+    // Extract successful results and flatten
+    const plantList = usersPlantLists
+      .filter(
+        (res: any) =>
+          res.status === "fulfilled" && res.value?.AllGroupList?.length
+      )
+      .flatMap((res: any) => res.value.AllGroupList);
+
+    // Get plants from database for capacity (since third-party may not have accurate capacity)
+    const userIds = userIdsList.map((user: any) => user.id);
+    const dbPlants = await PlantRepo.getPlantsAnalyticsSummaryRepo(userIds);
+
+    // Calculate cumulative values from third-party data
+    const analytics = plantList.reduce(
+      (acc, plant) => {
+        acc.currentPower += plant?.CurrPac || 0;
+        acc.todayGeneration += plant?.EToday || 0;
+        acc.totalGeneration += plant?.ETotal || 0;
         return acc;
       },
       {
         currentPower: 0,
-        totalGeneration: 0,
         todayGeneration: 0,
+        totalGeneration: 0,
         totalKwp: 0,
       }
     );
 
+    // Calculate total capacity from database (more reliable)
+    analytics.totalKwp = dbPlants.reduce(
+      (sum, plant) => sum + (plant.capacity || 0),
+      0
+    );
+
     return analytics;
   };
+
+  // OLD IMPLEMENTATION - COMMENTED OUT FOR REFERENCE
+  // public static getAnalyticsCountService = async (userId: string) => {
+  //   // Get under Users List
+  //   const usersList = await AuthRepo.getChildrenRecursively(userId, "CUSTOMER");
+  //   const emails = usersList.map((user: any) => user.email);
+  //   // Get Analytics From third Party user table
+  //   let thirdPartyData = await PlantRepo.getAnalyticsFromThirdParty(emails);
+  //
+  //   // Calculate cumulative values
+  //   const analytics = thirdPartyData.reduce(
+  //     (acc, record) => {
+  //       acc.currentPower += record.currentPower || 0;
+  //       acc.totalGeneration += record.totalGeneration || 0;
+  //       acc.todayGeneration += record.todayGeneration || 0;
+  //       acc.totalKwp += record.Kwp || 0;
+  //       return acc;
+  //     },
+  //     {
+  //       currentPower: 0,
+  //       totalGeneration: 0,
+  //       todayGeneration: 0,
+  //       totalKwp: 0,
+  //     }
+  //   );
+  //
+  //   return analytics;
+  // };
 
   // get plant count by id
   public static plantCountByIdService = async (plantId: string) => {

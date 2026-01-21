@@ -292,7 +292,24 @@ class PlantRepo {
         id: "desc",
       },
     });
+
+    console.log("getData===================GET ANALYTICS FROM THIRD PARTY", getData);
     return getData;
+  }
+
+  // Get plants summary for analytics (optimized - no third party calls)
+  public static async getPlantsAnalyticsSummaryRepo(userIds: string[]) {
+    const plants = await prisma.plant.findMany({
+      where: {
+        customerId: { in: userIds },
+      },
+      select: {
+        id: true,
+        AutoId: true,
+        capacity: true,
+      },
+    });
+    return plants;
   }
 }
 

@@ -582,14 +582,36 @@ class DeviceService {
     registerList?: string[]
   ) => {
     try {
+      // Get device from database to verify it exists and get customer email
+      const device = await DeviceRepo.getDeviceByIdRepo(sn);
+      if (!device) {
+        throw new HttpError("Device not found", "not-found", 404);
+      }
+
+      // Use customer email as MemberID (not UUID)
+      const customerEmail = device.customer.email;
+      
+      logger("Reading Modbus registers for device:", {
+        sn,
+        customerEmail,
+        registerCount: registerList?.length || "all",
+      });
+
       const { readInverterModbusRegisters } = await import(
         "../../helpers/thirdParty"
       );
+      
       const data = await readInverterModbusRegisters(
         sn,
-        memberId,
+        customerEmail, // Use email instead of memberId parameter
         registerList
       );
+
+      // Check if we got any data
+      if (!data || Object.keys(data.data || {}).length === 0) {
+        logger("Warning: Third-party API returned empty data for device:", sn);
+      }
+
       return data;
     } catch (error: any) {
       logger("Error reading Modbus registers:", error);
@@ -1055,7 +1077,7 @@ class DeviceService {
       throw new HttpError("No report data found", "not found", 404);
     return reportData.map((item: any) => ({
       ...item,
-      sn: device.sn,
+      sn: device!.sn,
     }));
   };
 
@@ -1072,7 +1094,7 @@ class DeviceService {
         [device.plant.AutoId]
       );
       deviceDetails =
-        batteryData.find((b: any) => b.GoodsID === device.sn) || {};
+        batteryData.find((b: any) => b.GoodsID === device!.sn) || {};
     } else {
       deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
     }

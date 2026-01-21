@@ -1449,14 +1449,35 @@ export const readInverterModbusRegisters = async (
 
   try {
     const response: AxiosResponse<any[]> = await axios.request(config);
+
+    console.log("📡 Modbus API Request:", {
+      GoodsID,
+      MemberID,
+      RegistersRequested: regsToRead.length,
+      URL: config.url
+    });
+
+    console.log("📡 Modbus API Response Status:", response.status, response.statusText);
+    console.log("📡 Modbus API Response Data Length:", response.data?.length || 0);
+    
     const rows = response.data || [];
 
-    // Debug logging - remove after testing
-    // console.log(
-    //   "📡 Modbus API Response:",
-    //   JSON.stringify(response.data, null, 2)
-    // );
-    // console.log("📊 Rows received:", rows.length);
+    // If empty response, log warning
+    if (!rows || rows.length === 0) {
+      console.warn("⚠️ WARNING: Third-party API returned empty data array!");
+      console.warn("⚠️ Possible reasons:");
+      console.warn("   1. Device is offline or not responding");
+      console.warn("   2. Device doesn't support Modbus register reading");
+      console.warn("   3. MemberID (email) doesn't have access to this device");
+      console.warn("   4. Device serial number (GoodsID) is incorrect");
+      console.log("📊 Request details:", {
+        GoodsID,
+        MemberID,
+        RegisterCount: regsToRead.length,
+      });
+    } else {
+      console.log("✅ Received", rows.length, "register values from device");
+    }
 
     // Build raw register map from response
     const rawMap: Record<string, number | string | null> = {};
@@ -1478,7 +1499,7 @@ export const readInverterModbusRegisters = async (
       }
     }
 
-    // console.log("🗺️ Raw register map:", rawMap);
+    console.log("🗺️ Parsed", Object.keys(rawMap).length, "unique registers from response");
 
     // Build grouped and normalized payload
     const grouped: Record<string, any> = {};

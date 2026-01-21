@@ -251,11 +251,24 @@ class DeviceController {
 
       const data = await DeviceServices.readModbusRegistersService(
         sn,
-        memberId as string,
+        memberId as string, // This parameter is kept for backward compatibility but service will use device's customer email
         registerList
       );
 
       if (data) {
+        // Check if we actually got any register data
+        const hasData = data.data && Object.keys(data.data).length > 0;
+        
+        if (!hasData) {
+          return sendResponse(
+            res,
+            200,
+            "Device found but no register data available. Device may be offline or not responding to Modbus commands.",
+            data,
+            "warning"
+          );
+        }
+
         return sendResponse(
           res,
           200,
