@@ -138,7 +138,7 @@ class PlantService {
 
     // ⚡ Run all at once
     const usersPlantLists = await Promise.allSettled(groupPromises);
-
+    console.log("usersPlantLists===================USERS PLANT LISTS", usersPlantLists.map((res: any) => res.value.AllGroupList));
     // 6 Extract successful results and flatten
     const plantList = usersPlantLists
       .filter(
@@ -650,9 +650,18 @@ class PlantService {
       )
       .flatMap((res: any) => res.value.AllGroupList);
 
-    // Get plants from database for capacity (since third-party may not have accurate capacity)
+    // Get plants from database for capacity (only for plants that exist in third-party)
     const userIds = userIdsList.map((user: any) => user.id);
     const dbPlants = await PlantRepo.getPlantsAnalyticsSummaryRepo(userIds);
+
+    // Filter database plants to only include those that exist in third-party system
+    // This ensures we don't count deleted/orphaned plants
+    const validDbPlants = dbPlants.filter((dbPlant: any) => {
+      return plantList.some((tpPlant: any) => {
+        // Match by plant name (GoodsTypeName) since that's how getAllPlants does it
+        return tpPlant.GoodsTypeName === dbPlant.name;
+      });
+    });
 
     // Calculate cumulative values from third-party data
     const analytics = plantList.reduce(
@@ -670,11 +679,19 @@ class PlantService {
       }
     );
 
-    // Calculate total capacity from database (more reliable)
-    analytics.totalKwp = dbPlants.reduce(
-      (sum, plant) => sum + (plant.capacity || 0),
-      0
-    );
+    // Calculate total capacity from database (only from valid plants that exist in third-party)
+    analytics.totalKwp = validDbPlants.reduce((sum, plant, index) => {
+  const capacity = plant.capacity || 0;
+
+  console.log(
+    `[KWP CALC] index=${index}, plantId=${plant.id ?? "N/A"}, capacity=${capacity}, previousSum=${sum}`
+  );
+
+  return sum + capacity;
+}, 0);
+
+console.log(`[KWP CALC] totalKwp=${analytics.totalKwp}`);
+
 
     return analytics;
   };

@@ -305,6 +305,7 @@ class PlantRepo {
       },
       select: {
         id: true,
+        name: true,
         AutoId: true,
         capacity: true,
       },
