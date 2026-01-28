@@ -48,10 +48,10 @@ class PlantService {
       /* PlantType */ payload.plantType == "Grid"
         ? "1"
         : payload.plantType == "Grid_Meter"
-        ? "2"
-        : payload.plantType == "Hybrid"
-        ? "4"
-        : payload.plantType,
+          ? "2"
+          : payload.plantType == "Hybrid"
+            ? "4"
+            : payload.plantType,
       /* Kwp */ payload.capacity.toString(),
       /* Price */ payload.tariff.toString(),
       /* Lng */ payload.longitude?.toString() || "0",
@@ -183,12 +183,12 @@ class PlantService {
           plant?.Light === 1
             ? "ONLINE"
             : plant?.Light == 2
-            ? "FAULT"
-            : plant?.Light == 3
-            ? "STANDBY"
-            : plant?.Light == 4
-            ? "OFFLINE"
-            : "UNKNOWN",
+              ? "FAULT"
+              : plant?.Light == 3
+                ? "STANDBY"
+                : plant?.Light == 4
+                  ? "OFFLINE"
+                  : "UNKNOWN",
       };
     });
     // Sort And Filter the Plants
@@ -325,7 +325,7 @@ class PlantService {
       console.log("dbInverter===================CAPACITY", dbInverter);
       // Calculate capacity properly - if third-party capacity is 0, try to get from model or set reasonable default
       const capacity = dbInverter?.plant?.capacity || 0;
-      
+
       return {
         currentPower: device?.CurrPac || 0,
         AutoID: device?.AutoID || "0",
@@ -333,12 +333,12 @@ class PlantService {
           device?.Light === 1
             ? "ONLINE"
             : device?.Light == 2
-            ? "FAULT"
-            : device?.Light == 3
-            ? "STANDBY"
-            : device?.Light == 4
-            ? "OFFLINE"
-            : "UNKNOWN",
+              ? "FAULT"
+              : device?.Light == 3
+                ? "STANDBY"
+                : device?.Light == 4
+                  ? "OFFLINE"
+                  : "UNKNOWN",
         GoodsID: device?.GoodsID || "",
         ModelName: device?.ModelName || "",
         GoodsName: device?.GoodsName || "",
@@ -367,6 +367,7 @@ class PlantService {
       BatteryList.map(async (item: any) => {
         const sn = item.sn;
         const date = new Date().toISOString().split("T")[0];
+        console.log("before getting eacg battery info============================")
         const deviceData = await getBatteryDeviceData(sn, date);
         return { ...deviceData, sn, ...item };
       })
@@ -382,8 +383,12 @@ class PlantService {
         let Light = 4; // Default to 4 (OFFLINE)
 
         if (record) {
+          status="ONLINE"
+          console.log("inside record============1zyop",record.M_STATUS_1,record)
           // Check if it's a Low Voltage Battery (has M_STATUS_1 field)
-          if (record.M_STATUS_1 !== undefined) {
+          if (record.M_STATUS_1 != undefined) {
+            console.log("inside errortesting")
+            status="OFFLINE"
             const mStatus = parseInt(record.M_STATUS_1) || 0;
             // Check for faults first (FAULT_1 through FAULT_6)
             const hasFault =
@@ -427,6 +432,7 @@ class PlantService {
           }
           // Check if it's a High Voltage Battery (has faultStatus field)
           else if (record.faultStatus !== undefined) {
+            console.log("else block")
             const faultStatus = parseInt(record.faultStatus) || -1;
             // For High Voltage: 0 = normal
             if (faultStatus === 0) {
@@ -521,10 +527,10 @@ class PlantService {
       /*PlantType:*/ data.plantType == "Grid"
         ? "1"
         : data.plantType == "Grid_Meter"
-        ? "2"
-        : data.plantType == "Hybrid"
-        ? "4"
-        : data.plantType,
+          ? "2"
+          : data.plantType == "Hybrid"
+            ? "4"
+            : data.plantType,
       /*Price:*/ data.tariff,
       /*CurrencyUnit:*/ data.currency,
       /*Kwp:*/ data.capacity,
@@ -681,16 +687,16 @@ class PlantService {
 
     // Calculate total capacity from database (only from valid plants that exist in third-party)
     analytics.totalKwp = validDbPlants.reduce((sum, plant, index) => {
-  const capacity = plant.capacity || 0;
+      const capacity = plant.capacity || 0;
 
-  console.log(
-    `[KWP CALC] index=${index}, plantId=${plant.id ?? "N/A"}, capacity=${capacity}, previousSum=${sum}`
-  );
+      console.log(
+        `[KWP CALC] index=${index}, plantId=${plant.id ?? "N/A"}, capacity=${capacity}, previousSum=${sum}`
+      );
 
-  return sum + capacity;
-}, 0);
+      return sum + capacity;
+    }, 0);
 
-console.log(`[KWP CALC] totalKwp=${analytics.totalKwp}`);
+    console.log(`[KWP CALC] totalKwp=${analytics.totalKwp}`);
 
 
     return analytics;

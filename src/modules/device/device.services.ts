@@ -53,28 +53,30 @@ class DeviceService {
     // const bind: any =
     //   deviceType !== "BATTERY" &&
     //   (await insertInverterInfo(plant.customer.email, plant.AutoId || "", sn));
-
-    const bind = await insertInverterInfo(
-      plant.customer.email,
-      plant.AutoId || "",
-      sn
-    );
-    
-    if (bind.status == false) {
-      createLogs({
-        userId: user.id,
-        action: "Binding Device to external system",
-        logType: LogType.DEVICE,
-        logData: {
-          deviceType: deviceType,
-          sn: sn,
-          plantId: plantId,
-          customerId: plant.customerId,
-        },
-        description: `Device SN: ${sn} binding to Plant: ${plant.name} by ${user.email}`,
-      });
-      throw new HttpError("Failed to bind device", "external-api-error", 500);
+    if (deviceType != "BATTERY") {
+      const bind = await insertInverterInfo(
+        plant.customer.email,
+        plant.AutoId || "",
+        sn
+      );
+      console.log("third party response ",bind)
+      if (bind.status == false) {
+        createLogs({
+          userId: user.id,
+          action: "Binding Device to external system",
+          logType: LogType.DEVICE,
+          logData: {
+            deviceType: deviceType,
+            sn: sn,
+            plantId: plantId,
+            customerId: plant.customerId,
+          },
+          description: `Device SN: ${sn} binding to Plant: ${plant.name} by ${user.email}`,
+        });
+        throw new HttpError("Failed to bind device", "external-api-error", 500);
+      }
     }
+
 
     const newDevice = await DeviceRepo.addDeviceRepo(
       deviceType,
@@ -276,6 +278,7 @@ class DeviceService {
     if (deviceType === "BATTERY") {
       // Fetch only BATTERY devices
       flatDevicesList = await this.fetchBatteryDevices(userIdsList);
+
       ForCount = flatDevicesList;
     } else if (deviceType === "INVERTER") {
       // Fetch only INVERTER devices
@@ -455,10 +458,9 @@ class DeviceService {
       isGeneratorEnabled = genPortValue === 1;
 
       logger(
-        `🔌 Generator Port Check for ${device.sn}: ${
-          isGeneratorEnabled
-            ? "ENABLED (value=1)"
-            : "DISABLED (value=" + genPortValue + ")"
+        `🔌 Generator Port Check for ${device.sn}: ${isGeneratorEnabled
+          ? "ENABLED (value=1)"
+          : "DISABLED (value=" + genPortValue + ")"
         }`
       );
     } catch (error) {
@@ -590,7 +592,7 @@ class DeviceService {
 
       // Use customer email as MemberID (not UUID)
       const customerEmail = device.customer.email;
-      
+
       logger("Reading Modbus registers for device:", {
         sn,
         customerEmail,
@@ -600,7 +602,7 @@ class DeviceService {
       const { readInverterModbusRegisters } = await import(
         "../../helpers/thirdParty"
       );
-      
+
       const data = await readInverterModbusRegisters(
         sn,
         customerEmail, // Use email instead of memberId parameter
@@ -649,9 +651,8 @@ class DeviceService {
           user: user,
         },
         action: "MODBUS_WRITE_REGISTERS",
-        description: `Modbus registers written to ${sn} by ${
-          user.email
-        } with values ${JSON.stringify(registerValues)}`,
+        description: `Modbus registers written to ${sn} by ${user.email
+          } with values ${JSON.stringify(registerValues)}`,
       });
       return data;
     } catch (error: any) {
@@ -841,7 +842,7 @@ class DeviceService {
           value: genPort,
           description:
             ["Disable", "Generator Input", "Smart Load", "Inverter Input"][
-              genPort
+            genPort
             ] || "Unknown",
         },
         genForce: {
@@ -887,12 +888,11 @@ class DeviceService {
         status: isEnabled
           ? "Generator is ENABLED and operational"
           : !isPortGenerator
-          ? `Generator port not configured (current: ${
-              ["Disable", "Generator Input", "Smart Load", "Inverter Input"][
-                genPort
-              ]
+            ? `Generator port not configured (current: ${["Disable", "Generator Input", "Smart Load", "Inverter Input"][
+            genPort
+            ]
             })`
-          : "Generator is forced OFF",
+            : "Generator is forced OFF",
       };
     } catch (error: any) {
       logger("Error getting generator status:", error);
@@ -926,9 +926,8 @@ class DeviceService {
         userId: user.id,
         action: "GENERATOR_CONTROL",
         logType: LogType.MODBUS_WRITE_REGISTERS,
-        description: `Generator control set to ${
-          ["Auto", "On", "Off"][mode]
-        } for device ${sn}`,
+        description: `Generator control set to ${["Auto", "On", "Off"][mode]
+          } for device ${sn}`,
         logData: {
           sn,
           memberId,
@@ -942,9 +941,8 @@ class DeviceService {
         ...result,
         mode,
         modeDescription: ["Auto", "On", "Off"][mode],
-        message: `Generator ${
-          ["Auto", "On", "Off"][mode]
-        } command sent. Result will arrive via callback.`,
+        message: `Generator ${["Auto", "On", "Off"][mode]
+          } command sent. Result will arrive via callback.`,
       };
     } catch (error: any) {
       logger("Error controlling generator:", error);

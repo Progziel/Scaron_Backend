@@ -348,6 +348,7 @@ export const insertInverterInfo = async (
   GroupAutoID: string,
   GoodsID: string
 ): Promise<ApiResponse> => {
+  console.log("============inside inverter inffooo========================")
   logger("\n\n\n Hitting Openapi/insertInverterInfo endpoint \n\n");
   const Sign = await getSign(
     MemberID,
@@ -558,6 +559,7 @@ export async function getBatteryDeviceData(
   const sign =
     "rGBk7HcF//MkjqLLwFR3Xn0hLloQaSeqxJVN6JJzqCpTcr4kI30lGcoZVVrTMPQ7fWo9WN68wBTXTc8W5LWlBYJ8hTT99HDMzM9HIqyBZQLVaY8ICpBATj99bR7nQ6eUDUMLv4UCbvB9D3LOWkamPve62yW2qvqCXSS1Ib7rTsaCAAkgXP+TtMpfoFufqCA+fp0xmRCxU9ksU61puMFZACpb7BQRlS7lnG+xARGJGIUwB9Eu59eNz1ZQQ1lsDfR6TJbXiaLUwZ8dEDZuSGzpmAmEvqwznEvclRB+1GR9BKhKmJhZhHDGZM+AzQaykmNffiEW8/HyT5+/wK/ZwzJKyA==";
 
+    console.log("here ================HERe9989",sign,date,pageNo,pageSize,sn)
   const headers = {
     "Content-Type": "application/json",
     "X-Uz-Sign": sign,
@@ -567,7 +569,7 @@ export async function getBatteryDeviceData(
 
   try {
     const response = await axios.get(url, { headers });
-    // console.log("✅ Success:", response.data);
+    console.log("✅ Success:", response.data.result.records);
     return response.data;
   } catch (error: any) {
     logger(
@@ -1450,7 +1452,7 @@ export const readInverterModbusRegisters = async (
   try {
     const response: AxiosResponse<any[]> = await axios.request(config);
 
-    console.log("📡 Modbus API Request:", {
+    console.log("📡 Modbus API Request2:", {
       GoodsID,
       MemberID,
       RegistersRequested: regsToRead.length,
@@ -1461,7 +1463,7 @@ export const readInverterModbusRegisters = async (
     console.log("📡 Modbus API Response Data Length:", response.data?.length || 0);
     
     const rows = response.data || [];
-
+    console.log("rows",rows)
     // If empty response, log warning
     if (!rows || rows.length === 0) {
       console.warn("⚠️ WARNING: Third-party API returned empty data array!");
