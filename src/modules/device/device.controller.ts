@@ -129,7 +129,7 @@ class DeviceController {
           "Device List",
           {
             ...device,
-            currentDate: new Date().toLocaleDateString(),
+            currentDate: new Date().toLocaleTimeString(),
             deviceOverview,
           },
           "success",
