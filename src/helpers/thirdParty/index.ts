@@ -1496,7 +1496,9 @@ export const readInverterModbusRegisters = async (
   const regsToRead = registerList || getRegisterList();
 
   // 1. Initiate Remote Read
-  const url = callbackUrl || process.env.MODBUS_CALLBACK_URL;
+  // const url = callbackUrl || process.env.MODBUS_CALLBACK_URL;
+  const url =
+    "https://sacron-backend.devstagearea.com/api/v1/device/modbus/callback/read-result";
 
   if (!url) {
     throw new Error(
