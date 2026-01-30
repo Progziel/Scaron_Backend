@@ -379,6 +379,19 @@ class DeviceController {
     },
   );
 
+  // Callback endpoint for read operation results
+  public static modbusReadCallback = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      logger("📨 Modbus Read Callback Received full body:", req.body);
+
+      // Process the callback result
+      await DeviceServices.processModbusReadCallbackService(req.body);
+
+      // IMPORTANT: Vendor requires lowercase "success" string response
+      res.status(200).send("success");
+    },
+  );
+
   // Get Generator Status
   public static getGeneratorStatus = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {

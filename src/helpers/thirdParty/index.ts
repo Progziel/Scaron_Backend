@@ -15,7 +15,7 @@ const CLOUD_BASEURL = process.env.CLOUD_BASEURL as string;
 // Function to get operation signature
 export const getOperationSignature = async (
   MemberID: string,
-  Password: string
+  Password: string,
 ): Promise<ApiResponse> => {
   const data = qs.stringify({
     MemberID: MemberID,
@@ -44,12 +44,12 @@ export const getOperationSignature = async (
 export const registerMonitorUser = async (
   MemberID: string,
   Password: string,
-  Confirm: string
+  Confirm: string,
 ): Promise<ApiResponse> => {
   // First, get the operation signature
   const signatureResponse = await getOperationSignature(
     process.env.SERVICE_ACCOUNT_ID as string,
-    process.env.SERVICE_ACCOUNT_PASS as string
+    process.env.SERVICE_ACCOUNT_PASS as string,
   );
   const data = new FormData();
   data.append("OSSMemberID", process.env.SERVICE_ACCOUNT_ID as string);
@@ -80,7 +80,7 @@ export const registerMonitorUser = async (
 export const getEndUserInfo = async (): Promise<ApiResponse> => {
   const signatureResponse = await getOperationSignature(
     process.env.SERVICE_ACCOUNT_ID as string,
-    process.env.SERVICE_ACCOUNT_PASS as string
+    process.env.SERVICE_ACCOUNT_PASS as string,
   );
 
   const data = qs.stringify({
@@ -111,7 +111,7 @@ export const getEndUserInfo = async (): Promise<ApiResponse> => {
 export const getGroupList = async (
   MemberID: string,
   Sign: string,
-  inputValue: string = "" // optional or empty string by default
+  inputValue: string = "", // optional or empty string by default
 ): Promise<ApiResponse> => {
   const data = qs.stringify({
     inputValue: inputValue,
@@ -149,7 +149,7 @@ export const insertGroupInfo = async (
   Lng: string,
   Lat: string,
   CurrencyUnit: string,
-  Sign: string
+  Sign: string,
 ): Promise<ApiResponse> => {
   const data = qs.stringify({
     MemberID,
@@ -188,7 +188,7 @@ export const insertGroupInfo = async (
 // Function to get Sign (authentication signature)
 export const getSign = async (
   MemberID: string,
-  Password: string
+  Password: string,
 ): Promise<ApiResponse> => {
   const data = qs.stringify({
     MemberID,
@@ -220,7 +220,7 @@ export const getSign = async (
 export const inverterListOfPlant = async (
   MemberID: string,
   GroupAutoID: string,
-  Sign: string
+  Sign: string,
 ): Promise<ApiResponse> => {
   const data = new FormData();
   data.append("MemberID", MemberID);
@@ -250,13 +250,13 @@ export const inverterListOfPlant = async (
 // Function to get group detail list (using multipart/form-data)
 export const InvertersOfPlant = async (
   MemberID: string,
-  GroupAutoID: string
+  GroupAutoID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     // "progziel01",
     // "123456"
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
 
   // logger("Sign", Sign);
@@ -298,11 +298,11 @@ export const ModifyPlant = async (
   Kwp: string,
   GroupAutoID: string,
   Lng: string,
-  Lat: string
+  Lat: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   // logger("Sign", Sign);
   if (Sign.status === false) {
@@ -346,13 +346,13 @@ export const ModifyPlant = async (
 export const insertInverterInfo = async (
   MemberID: string,
   GroupAutoID: string,
-  GoodsID: string
+  GoodsID: string,
 ): Promise<ApiResponse> => {
-  console.log("============inside inverter inffooo========================")
+  console.log("============inside inverter inffooo========================");
   logger("\n\n\n Hitting Openapi/insertInverterInfo endpoint \n\n");
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
@@ -390,11 +390,11 @@ export const insertInverterInfo = async (
 export const insertDatalogger = async (
   MemberID: string,
   GroupAutoID: string,
-  DataloggerID: string
+  DataloggerID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
@@ -432,11 +432,11 @@ export const insertDatalogger = async (
 // Function to get inverter detail
 export const getDeviceBySN = async (
   GoodsID: string,
-  MemberID: string
+  MemberID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
@@ -469,11 +469,11 @@ export const getDeviceBySN = async (
 // Function to get hybrid detail info
 export const getDataForGraph = async (
   GoodsID: string,
-  MemberID: string
+  MemberID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
     // MemberID,
     // process.env.MONITOR_ACCOUNT_PASSWORD as string
   );
@@ -510,11 +510,11 @@ export const getDataForGraph = async (
 // Function to get log info
 export const plantsAlertById = async (
   GroupAutoID: string,
-  MemberID: string
+  MemberID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
@@ -554,12 +554,19 @@ export async function getBatteryDeviceData(
   sn: string,
   date: string,
   pageNo = 1,
-  pageSize = 10
+  pageSize = 10,
 ) {
   const sign =
     "rGBk7HcF//MkjqLLwFR3Xn0hLloQaSeqxJVN6JJzqCpTcr4kI30lGcoZVVrTMPQ7fWo9WN68wBTXTc8W5LWlBYJ8hTT99HDMzM9HIqyBZQLVaY8ICpBATj99bR7nQ6eUDUMLv4UCbvB9D3LOWkamPve62yW2qvqCXSS1Ib7rTsaCAAkgXP+TtMpfoFufqCA+fp0xmRCxU9ksU61puMFZACpb7BQRlS7lnG+xARGJGIUwB9Eu59eNz1ZQQ1lsDfR6TJbXiaLUwZ8dEDZuSGzpmAmEvqwznEvclRB+1GR9BKhKmJhZhHDGZM+AzQaykmNffiEW8/HyT5+/wK/ZwzJKyA==";
 
-    console.log("here ================HERe9989",sign,date,pageNo,pageSize,sn)
+  console.log(
+    "here ================HERe9989",
+    sign,
+    date,
+    pageNo,
+    pageSize,
+    sn,
+  );
   const headers = {
     "Content-Type": "application/json",
     "X-Uz-Sign": sign,
@@ -574,7 +581,7 @@ export async function getBatteryDeviceData(
   } catch (error: any) {
     logger(
       "❌ Error fetching battery data:",
-      error.response?.data || error.message
+      error.response?.data || error.message,
     );
   }
 }
@@ -582,11 +589,11 @@ export async function getBatteryDeviceData(
 // Function to delete group info
 export const deletePlantThirdParty = async (
   MemberID: string,
-  GroupAutoID: string
+  GroupAutoID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
@@ -1404,11 +1411,64 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
   },
 ];
 
-export const MODBUS_REGISTER_MAP_2: string[] = ["5101","5000","5001","5002"];
-
 /** Get unique list of all register addresses */
 const getRegisterList = (): string[] => {
   return [...new Set(MODBUS_REGISTER_MAP.map((m) => m.reg))];
+};
+
+export const initiateRemoteParameterRead = async (
+  GoodsID: string,
+  MemberID: string,
+  registerList: string[],
+  callbackUrl: string,
+): Promise<{ status: string }> => {
+  const Sign = await getSign(
+    MemberID,
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
+  );
+
+  if (Sign.status === false) {
+    throw new Error(Sign?.message || "Sign is required");
+  }
+
+  const data = new FormData();
+  data.append("GoodsID", GoodsID);
+  data.append("MemberID", MemberID);
+  data.append("ModbusArr", JSON.stringify(registerList));
+  data.append("url", callbackUrl); // Callback URL for results
+  data.append("Sign", Sign);
+
+  const config = {
+    method: "post" as const,
+    maxBodyLength: Infinity,
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/readRemoteSetting`,
+    headers: {
+      ...data.getHeaders(),
+    },
+    data,
+    timeout: 30000,
+  };
+
+  try {
+    const response: AxiosResponse<{ status: string }> =
+      await axios.request(config);
+
+    console.log("📤 Remote Read Command Sent:", {
+      GoodsID,
+      MemberID,
+      RegistersRequested: registerList.length,
+      CallbackURL: callbackUrl,
+      Status: response.data.status,
+    });
+
+    return response.data;
+  } catch (error: any) {
+    console.error(
+      "Error initiating remote parameter read:",
+      error?.response?.data || error.message,
+    );
+    throw error;
+  }
 };
 
 /**
@@ -1421,24 +1481,44 @@ const getRegisterList = (): string[] => {
 export const readInverterModbusRegisters = async (
   GoodsID: string,
   MemberID: string,
-  registerList?: string[]
+  registerList?: string[],
+  callbackUrl?: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
 
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
   }
 
-  // const regsToRead = registerList || getRegisterList();
+  const regsToRead = registerList || getRegisterList();
 
+  // 1. Initiate Remote Read
+  const url = callbackUrl || process.env.MODBUS_CALLBACK_URL;
+
+  if (!url) {
+    throw new Error(
+      "MODBUS_CALLBACK_URL is missing in environment variables and no callbackUrl was provided. This is required for remote reading.",
+    );
+  }
+
+  try {
+    await initiateRemoteParameterRead(GoodsID, MemberID, regsToRead, url);
+    console.log("✅ Remote read initiated successfully");
+  } catch (error) {
+    console.warn(
+      "⚠️ Failed to initiate remote read, but proceeding to fetch existing data:",
+      error,
+    );
+  }
+
+  // 2. Fetch Inverter Settings
   const data = new FormData();
   data.append("GoodsID", GoodsID);
   data.append("MemberID", MemberID);
-  // data.append("ModbusArr", JSON.stringify(regsToRead));
-  data.append("ModbusArr", JSON.stringify(MODBUS_REGISTER_MAP_2));
+  data.append("ModbusArr", JSON.stringify(regsToRead));
   data.append("Sign", Sign);
 
   const config = {
@@ -1458,15 +1538,22 @@ export const readInverterModbusRegisters = async (
     console.log("📡 Modbus API Request2:", {
       GoodsID,
       MemberID,
-      RegistersRequested: MODBUS_REGISTER_MAP_2.length,
-      URL: config.url
+      RegistersRequested: regsToRead.length,
+      URL: config.url,
     });
 
-    console.log("📡 Modbus API Response Status:", response.status, response.statusText);
-    console.log("📡 Modbus API Response Data Length:", response.data?.length || 0);
-    
+    console.log(
+      "📡 Modbus API Response Status:",
+      response.status,
+      response.statusText,
+    );
+    console.log(
+      "📡 Modbus API Response Data Length:",
+      response.data?.length || 0,
+    );
+
     const rows = response.data || [];
-    console.log("rows",rows)
+    console.log("rows", rows);
     // If empty response, log warning
     if (!rows || rows.length === 0) {
       console.warn("⚠️ WARNING: Third-party API returned empty data array!");
@@ -1478,7 +1565,7 @@ export const readInverterModbusRegisters = async (
       console.log("📊 Request details:", {
         GoodsID,
         MemberID,
-        RegisterCount: MODBUS_REGISTER_MAP_2.length,
+        RegisterCount: regsToRead.length,
       });
     } else {
       console.log("✅ Received", rows.length, "register values from device");
@@ -1504,7 +1591,11 @@ export const readInverterModbusRegisters = async (
       }
     }
 
-    console.log("🗺️ Parsed", Object.keys(rawMap).length, "unique registers from response");
+    console.log(
+      "🗺️ Parsed",
+      Object.keys(rawMap).length,
+      "unique registers from response",
+    );
 
     // Build grouped and normalized payload
     const grouped: Record<string, any> = {};
@@ -1513,8 +1604,8 @@ export const readInverterModbusRegisters = async (
       const pretty = m.decode
         ? m.decode(Number(rawVal))
         : rawVal === null
-        ? null
-        : Number(rawVal);
+          ? null
+          : Number(rawVal);
 
       if (!grouped[m.section]) {
         grouped[m.section] = {};
@@ -1538,7 +1629,7 @@ export const readInverterModbusRegisters = async (
   } catch (error: any) {
     console.error(
       "Error reading inverter Modbus registers:",
-      error?.response?.data || error.message
+      error?.response?.data || error.message,
     );
     throw error;
   }
@@ -1556,11 +1647,11 @@ export const writeInverterModbusRegisters = async (
   GoodsID: string,
   MemberID: string,
   registerValues: Record<string, string | number>,
-  callbackUrl?: string
+  callbackUrl?: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
@@ -1609,7 +1700,7 @@ export const writeInverterModbusRegisters = async (
   } catch (error: any) {
     logger(
       "❌ Error writing inverter Modbus registers:",
-      error?.response?.data || error?.message
+      error?.response?.data || error?.message,
     );
     throw error;
   }
@@ -1620,11 +1711,11 @@ export const getV1000Line = async (
   MemberID: string,
   GroupAutoID: string,
   Type: string,
-  date: string
+  date: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
@@ -1661,12 +1752,12 @@ export const getHybridLine = async (
   GoodsID: string,
   MemberID: string,
   Type: string,
-  date: string
+  date: string,
 ): Promise<ApiResponse> => {
   try {
     const Sign = await getSign(
       MemberID,
-      process.env.MONITOR_ACCOUNT_PASSWORD as string
+      process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
     if (Sign.status === false) {
       throw new Error(Sign?.message || "Sign is required");
@@ -1698,12 +1789,12 @@ export const getHybridLine = async (
 };
 
 export const getEndUserSummaryInfo = async (
-  Page: string = "1"
+  Page: string = "1",
 ): Promise<ApiResponse> => {
   try {
     const Sign = await getOperationSignature(
       process.env.SERVICE_ACCOUNT_ID as string,
-      process.env.SERVICE_ACCOUNT_PASS as string
+      process.env.SERVICE_ACCOUNT_PASS as string,
     );
     if (!Sign || !Sign.status) {
       throw new Error(Sign?.message || "Sign is required");
@@ -1738,7 +1829,7 @@ export const getGroupDetail = async (MemberID: string, GroupAutoID: string) => {
   try {
     const Sign = await getSign(
       MemberID,
-      process.env.MONITOR_ACCOUNT_PASSWORD as string
+      process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
     if (Sign.status === false) {
       throw new Error(Sign?.message || "Sign is required");
@@ -1770,14 +1861,14 @@ export const getGroupDetail = async (MemberID: string, GroupAutoID: string) => {
 export const deleteInverterInfo = async (
   MemberID: string,
   GoodsID: string,
-  providedSign?: any
+  providedSign?: any,
 ): Promise<ApiResponse> => {
   let Sign = providedSign;
 
   if (!Sign) {
     Sign = await getSign(
       MemberID,
-      process.env.MONITOR_ACCOUNT_PASSWORD as string
+      process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
 
     if (Sign.status === false) {
@@ -1813,11 +1904,11 @@ export const deleteInverterInfo = async (
 export const deleteDatalogger = async (
   MemberID: string,
   GroupAutoID: string,
-  DataloggerID: string
+  DataloggerID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
-    process.env.MONITOR_ACCOUNT_PASSWORD as string
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
 
   if (Sign.status === false) {

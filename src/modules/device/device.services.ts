@@ -36,7 +36,7 @@ class DeviceService {
     sn: string,
     plantId: string,
     user: User,
-    dsn?: string
+    dsn?: string,
   ) => {
     if (user && user.allowDeviceCreation === false) {
       throw HttpError.forbidden("You don't have permission to create device");
@@ -57,9 +57,9 @@ class DeviceService {
       const bind = await insertInverterInfo(
         plant.customer.email,
         plant.AutoId || "",
-        sn
+        sn,
       );
-      console.log("third party response ",bind)
+      console.log("third party response ", bind);
       if (bind.status == false) {
         createLogs({
           userId: user.id,
@@ -77,13 +77,12 @@ class DeviceService {
       }
     }
 
-
     const newDevice = await DeviceRepo.addDeviceRepo(
       deviceType,
       sn,
       plantId,
       plant.customerId,
-      dsn
+      dsn,
     );
 
     await createLogs({
@@ -167,11 +166,11 @@ class DeviceService {
   // Helper function to fetch BATTERY devices
   private static fetchBatteryDevices = async (userIdsList: any[]) => {
     let deviceList = await DeviceRepo.getDeviceListByUserIdRepo(
-      userIdsList.map((child: any) => child.id)
+      userIdsList.map((child: any) => child.id),
     );
     let deviceData = await PlantServices.getBatteriesOfPlant(
       "",
-      deviceList.map((device: any) => device.plant.AutoId)
+      deviceList.map((device: any) => device.plant.AutoId),
     );
     return deviceData;
   };
@@ -181,7 +180,7 @@ class DeviceService {
     // Get all INVERTER devices from our database
     let dbDeviceList = await DeviceRepo.getDeviceListByUserIdAndTypeRepo(
       userIdsList.map((child: any) => child.id),
-      "INVERTER"
+      "INVERTER",
     );
 
     // Group devices by plant AutoId and customer email to minimize API calls
@@ -205,11 +204,11 @@ class DeviceService {
           const inverterData = await PlantServices.getDeviceListOfPlantService(
             plantAutoId,
             "INVERTER",
-            email
+            email,
           );
           return inverterData || [];
-        }
-      )
+        },
+      ),
     );
 
     // Create a map of third-party data by GoodsID (SN) for quick lookup
@@ -257,7 +256,7 @@ class DeviceService {
     status: string,
     page: number,
     pageSize: number,
-    search: string
+    search: string,
   ) => {
     let getUser = await AuthRepo.findById(userId);
     if (!getUser) {
@@ -303,13 +302,13 @@ class DeviceService {
       const monitorUsers = await getEndUserInfo();
       // 4 Filter only users present in both lists
       const validMonitorUsers = monitorUsers.filter((u: any) =>
-        memberIds.includes(u.MemberID)
+        memberIds.includes(u.MemberID),
       );
       //======================================= Get there plants list with their devices =======================================
       // 5 Get Our DB Plants lists
       let plantsWithDevices = await PlantRepo.getAllPlants(
         "",
-        validMonitorUsers.map((u: any) => u.MemberID)
+        validMonitorUsers.map((u: any) => u.MemberID),
       );
 
       // ====================================== Get there device list for each plant From Third party =======================================
@@ -318,9 +317,9 @@ class DeviceService {
           PlantServices.getDeviceListOfPlantService(
             plant.AutoId,
             deviceType,
-            plant.customer.email
-          )
-        )
+            plant.customer.email,
+          ),
+        ),
       );
 
       flatDevicesList = devicesList.flat();
@@ -330,7 +329,7 @@ class DeviceService {
     // Apply search filter if provided
     if (search) {
       flatDevicesList = flatDevicesList.filter((device: any) =>
-        device.GoodsID?.toLowerCase().includes(search.toLowerCase())
+        device.GoodsID?.toLowerCase().includes(search.toLowerCase()),
       );
     }
 
@@ -338,7 +337,7 @@ class DeviceService {
     const validStatuses = ["OFFLINE", "STANDBY", "FAULT", "ONLINE"];
     if (status && validStatuses.includes(status)) {
       flatDevicesList = flatDevicesList.filter(
-        (device: any) => device.status === status
+        (device: any) => device.status === status,
       );
     }
 
@@ -376,7 +375,7 @@ class DeviceService {
     if (device.deviceType === "BATTERY") {
       const batteryData = await PlantServices.getBatteriesOfPlant(
         device.customer.email,
-        [device.plant.AutoId]
+        [device.plant.AutoId],
       );
       deviceDetails =
         batteryData.find((b: any) => b.GoodsID === device.sn) || {};
@@ -395,7 +394,7 @@ class DeviceService {
     if (device.deviceType === "BATTERY") {
       let batteryData = await getBatteryDeviceData(
         device.sn,
-        new Date().toISOString().split("T")[0]
+        new Date().toISOString().split("T")[0],
       );
       logger("batteryData", batteryData);
 
@@ -434,7 +433,7 @@ class DeviceService {
     // Get Device From third party
     const deviceDetails = await getDataForGraph(
       device.sn,
-      device.customer.email
+      device.customer.email,
     );
 
     // logger("deviceDetails", deviceDetails);
@@ -443,13 +442,12 @@ class DeviceService {
     // Read register 2122 to check if generator is enabled
     let isGeneratorEnabled = false;
     try {
-      const { readInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { readInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
       const generatorPortData = await readInverterModbusRegisters(
         device.sn,
         device.customer.email,
-        ["2122"] // 0x2122 = GEN Port register
+        ["2122"], // 0x2122 = GEN Port register
       );
 
       // Check if Generator Port register value is 1 (Generator mode)
@@ -458,10 +456,11 @@ class DeviceService {
       isGeneratorEnabled = genPortValue === 1;
 
       logger(
-        `🔌 Generator Port Check for ${device.sn}: ${isGeneratorEnabled
-          ? "ENABLED (value=1)"
-          : "DISABLED (value=" + genPortValue + ")"
-        }`
+        `🔌 Generator Port Check for ${device.sn}: ${
+          isGeneratorEnabled
+            ? "ENABLED (value=1)"
+            : "DISABLED (value=" + genPortValue + ")"
+        }`,
       );
     } catch (error) {
       logger("⚠️ Could not read Generator Port register, assuming disabled");
@@ -540,7 +539,7 @@ class DeviceService {
         throw new HttpError(
           `Failed to delete device from Power Station: ${error.message}`,
           "external-api-error",
-          500
+          500,
         );
       }
     } else {
@@ -555,7 +554,7 @@ class DeviceService {
         throw new HttpError(
           `Failed to delete device from Power Station: ${error.message}`,
           "external-api-error",
-          500
+          500,
         );
       }
     }
@@ -581,7 +580,7 @@ class DeviceService {
   public static readModbusRegistersService = async (
     sn: string,
     memberId: string,
-    registerList?: string[]
+    registerList?: string[],
   ) => {
     try {
       // Get device from database to verify it exists and get customer email
@@ -599,14 +598,13 @@ class DeviceService {
         registerCount: registerList?.length || "all",
       });
 
-      const { readInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { readInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
 
       const data = await readInverterModbusRegisters(
         sn,
         customerEmail, // Use email instead of memberId parameter
-        registerList
+        registerList,
       );
 
       // Check if we got any data
@@ -620,7 +618,7 @@ class DeviceService {
       throw new HttpError(
         error.message || "Failed to read Modbus registers",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -630,16 +628,15 @@ class DeviceService {
     sn: string,
     memberId: string,
     registerValues: Record<string, string | number>,
-    user: User
+    user: User,
   ) => {
     try {
-      const { writeInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { writeInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
       const data = await writeInverterModbusRegisters(
         sn,
         memberId,
-        registerValues
+        registerValues,
       );
       await createLogs({
         userId: user.id,
@@ -651,8 +648,9 @@ class DeviceService {
           user: user,
         },
         action: "MODBUS_WRITE_REGISTERS",
-        description: `Modbus registers written to ${sn} by ${user.email
-          } with values ${JSON.stringify(registerValues)}`,
+        description: `Modbus registers written to ${sn} by ${
+          user.email
+        } with values ${JSON.stringify(registerValues)}`,
       });
       return data;
     } catch (error: any) {
@@ -660,7 +658,7 @@ class DeviceService {
       throw new HttpError(
         error.message || "Failed to write Modbus registers",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -696,7 +694,7 @@ class DeviceService {
       throw new HttpError(
         "Failed to get Modbus register map",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -752,15 +750,32 @@ class DeviceService {
     }
   };
 
+  // Process Modbus read callback from vendor
+  public static processModbusReadCallbackService = async (data: any) => {
+    try {
+      logger("📥 Processing Modbus Read Callback:", {
+        ...data,
+        modbusData: "Possibly large dataset - check logs if needed",
+      });
+
+      // TODO: Save this fresh data to DB or emit via WebSocket so frontend can update live
+      // For now, we just log ensuring the connection works
+
+      return { success: true };
+    } catch (error: any) {
+      logger("❌ Error processing Modbus read callback:", error);
+      return { success: false, error: error.message };
+    }
+  };
+
   // Get Complete Generator Data (Settings + Runtime)
   public static getGeneratorStatusService = async (
     sn: string,
-    memberId: string
+    memberId: string,
   ) => {
     try {
-      const { readInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { readInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
 
       // Read all generator-related registers
       const generatorRegisters = [
@@ -802,7 +817,7 @@ class DeviceService {
       const generatorData = await readInverterModbusRegisters(
         sn,
         memberId,
-        generatorRegisters
+        generatorRegisters,
       );
 
       const settings = generatorData?.data?.["Generator Setting"] || {};
@@ -842,7 +857,7 @@ class DeviceService {
           value: genPort,
           description:
             ["Disable", "Generator Input", "Smart Load", "Inverter Input"][
-            genPort
+              genPort
             ] || "Unknown",
         },
         genForce: {
@@ -888,10 +903,11 @@ class DeviceService {
         status: isEnabled
           ? "Generator is ENABLED and operational"
           : !isPortGenerator
-            ? `Generator port not configured (current: ${["Disable", "Generator Input", "Smart Load", "Inverter Input"][
-            genPort
-            ]
-            })`
+            ? `Generator port not configured (current: ${
+                ["Disable", "Generator Input", "Smart Load", "Inverter Input"][
+                  genPort
+                ]
+              })`
             : "Generator is forced OFF",
       };
     } catch (error: any) {
@@ -899,7 +915,7 @@ class DeviceService {
       throw new HttpError(
         "Failed to get generator status",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -909,12 +925,11 @@ class DeviceService {
     sn: string,
     memberId: string,
     mode: number, // 0: Auto, 1: On, 2: Off
-    user: User
+    user: User,
   ) => {
     try {
-      const { writeInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { writeInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
 
       // Write to Generator Dry force ON/OFF register (2156)
       const result = await writeInverterModbusRegisters(sn, memberId, {
@@ -926,8 +941,9 @@ class DeviceService {
         userId: user.id,
         action: "GENERATOR_CONTROL",
         logType: LogType.MODBUS_WRITE_REGISTERS,
-        description: `Generator control set to ${["Auto", "On", "Off"][mode]
-          } for device ${sn}`,
+        description: `Generator control set to ${
+          ["Auto", "On", "Off"][mode]
+        } for device ${sn}`,
         logData: {
           sn,
           memberId,
@@ -941,15 +957,16 @@ class DeviceService {
         ...result,
         mode,
         modeDescription: ["Auto", "On", "Off"][mode],
-        message: `Generator ${["Auto", "On", "Off"][mode]
-          } command sent. Result will arrive via callback.`,
+        message: `Generator ${
+          ["Auto", "On", "Off"][mode]
+        } command sent. Result will arrive via callback.`,
       };
     } catch (error: any) {
       logger("Error controlling generator:", error);
       throw new HttpError(
         "Failed to control generator",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -968,12 +985,11 @@ class DeviceService {
       capacity?: number;
       frequency?: number;
     },
-    user: User
+    user: User,
   ) => {
     try {
-      const { writeInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { writeInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
 
       // Build register values object
       const registerValues: Record<string, number | string> = {};
@@ -1014,7 +1030,7 @@ class DeviceService {
       const result = await writeInverterModbusRegisters(
         sn,
         memberId,
-        registerValues
+        registerValues,
       );
 
       // Log the action
@@ -1042,7 +1058,7 @@ class DeviceService {
       throw new HttpError(
         "Failed to update generator settings",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -1061,7 +1077,7 @@ class DeviceService {
     sn: string,
     type: string,
     date: string,
-    user: User
+    user: User,
   ) => {
     let device = await DeviceRepo.getDeviceByIdRepo(sn);
     if (!device) throw new HttpError("Device not found", "not found", 404);
@@ -1069,7 +1085,7 @@ class DeviceService {
       device.sn,
       device.customer.email,
       type,
-      date
+      date,
     );
     if (!reportData)
       throw new HttpError("No report data found", "not found", 404);
@@ -1089,7 +1105,7 @@ class DeviceService {
     if (device.deviceType === "BATTERY") {
       const batteryData = await PlantServices.getBatteriesOfPlant(
         device.customer.email,
-        [device.plant.AutoId]
+        [device.plant.AutoId],
       );
       deviceDetails =
         batteryData.find((b: any) => b.GoodsID === device!.sn) || {};
@@ -1103,7 +1119,7 @@ class DeviceService {
       const { getCurrentWeather } = await import("../../helpers/weather");
       weatherData = await getCurrentWeather(
         device.plant.location.latitude,
-        device.plant.location.longitude
+        device.plant.location.longitude,
       );
     }
 
@@ -1115,16 +1131,16 @@ class DeviceService {
       deviceType: device.deviceType,
       status: deviceDetails.Light !== undefined ? deviceDetails.Light : 4, // Default to 4 (OFFLINE)
       currentPower: parseFloat(
-        deviceDetails.currentPower || deviceDetails.CurrPac || "0"
+        deviceDetails.currentPower || deviceDetails.CurrPac || "0",
       ),
       todayGeneration: parseFloat(
-        deviceDetails.todayYield || deviceDetails.EToday || "0"
+        deviceDetails.todayYield || deviceDetails.EToday || "0",
       ),
       totalGeneration: parseFloat(
-        deviceDetails.totalYield || deviceDetails.ETotal || "0"
+        deviceDetails.totalYield || deviceDetails.ETotal || "0",
       ),
       totalHours: parseFloat(
-        deviceDetails.totalHours || deviceDetails.Htotal || "0"
+        deviceDetails.totalHours || deviceDetails.Htotal || "0",
       ),
       lastUpdate: deviceDetails.DataTime || null,
       plant: {
