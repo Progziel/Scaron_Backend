@@ -1404,6 +1404,8 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
   },
 ];
 
+export const MODBUS_REGISTER_MAP_2: string[] = ["5101","5000","5001","5002"];
+
 /** Get unique list of all register addresses */
 const getRegisterList = (): string[] => {
   return [...new Set(MODBUS_REGISTER_MAP.map((m) => m.reg))];
@@ -1430,12 +1432,13 @@ export const readInverterModbusRegisters = async (
     throw new Error(Sign?.message || "Sign is required");
   }
 
-  const regsToRead = registerList || getRegisterList();
+  // const regsToRead = registerList || getRegisterList();
 
   const data = new FormData();
   data.append("GoodsID", GoodsID);
   data.append("MemberID", MemberID);
-  data.append("ModbusArr", JSON.stringify(regsToRead));
+  // data.append("ModbusArr", JSON.stringify(regsToRead));
+  data.append("ModbusArr", JSON.stringify(MODBUS_REGISTER_MAP_2));
   data.append("Sign", Sign);
 
   const config = {
@@ -1455,7 +1458,7 @@ export const readInverterModbusRegisters = async (
     console.log("📡 Modbus API Request2:", {
       GoodsID,
       MemberID,
-      RegistersRequested: regsToRead.length,
+      RegistersRequested: MODBUS_REGISTER_MAP_2.length,
       URL: config.url
     });
 
@@ -1475,7 +1478,7 @@ export const readInverterModbusRegisters = async (
       console.log("📊 Request details:", {
         GoodsID,
         MemberID,
-        RegisterCount: regsToRead.length,
+        RegisterCount: MODBUS_REGISTER_MAP_2.length,
       });
     } else {
       console.log("✅ Received", rows.length, "register values from device");
