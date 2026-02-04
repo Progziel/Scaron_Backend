@@ -1784,10 +1784,7 @@ export const writeInverterModbusRegisters = async (
   }
 
   // Use configured callback URL or provided one
-  const url =
-    callbackUrl ||
-    process.env.MODBUS_CALLBACK_URL ||
-    `http://192.168.18.40:5000/api/modbus/callback/write-result`;
+  const url = "www.sacron-backend.devstagearea.com/";
 
   const data = new FormData();
   data.append("GoodsID", GoodsID);
