@@ -1516,6 +1516,10 @@ export const readInverterModbusRegisters = async (
     );
   }
 
+  // 1.5 Wait for device to process (simulate "Read" button wait time)
+  console.log("⏳ Waiting 5 seconds for device to update data...");
+  await new Promise((resolve) => setTimeout(resolve, 5000));
+
   // 2. Fetch Inverter Settings
   const data = new FormData();
   data.append("GoodsID", GoodsID);
