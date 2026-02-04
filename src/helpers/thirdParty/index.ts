@@ -636,7 +636,6 @@ const div = (k: number) => (v: number | string | null) =>
 const fHz = div(100); // 0.01 Hz → Hz
 const fV = div(10); // 0.1 V → V
 
-/** Modbus Register Map Interface */
 interface ModbusRegisterMap {
   reg: string;
   section: string;
@@ -644,6 +643,8 @@ interface ModbusRegisterMap {
   decode?: (v: number | string | null) => number | string | null;
   unit?: string;
   rw?: "R" | "RW";
+  options?: Record<string, string>; // For enum values (e.g. { "0": "LeadAcid", "1": "Lithium" })
+  range?: { min: number; max: number }; // For numeric ranges (e.g. { min: 0, max: 100 })
 }
 
 /**
@@ -651,7 +652,9 @@ interface ModbusRegisterMap {
  * Maps register addresses to their corresponding fields with decoding functions
  */
 export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
-  // Runtime Data (usually always available when inverter is online)
+  // ───────────────────────────────────────
+  // Runtime Data
+  // ───────────────────────────────────────
   {
     reg: "0001",
     section: "Runtime Data",
@@ -758,6 +761,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Battery SOC",
     unit: "%",
     rw: "R",
+    range: { min: 0, max: 100 },
   },
   {
     reg: "0025",
@@ -791,13 +795,27 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     rw: "R",
   },
 
+  // ───────────────────────────────────────
   // Battery Settings
+  // ───────────────────────────────────────
   {
     reg: "2110",
     section: "Battery Setting",
     field: "Battery type",
     unit: "enum",
     rw: "RW",
+    options: {
+      "0": "Unavailable",
+      "1": "Lead-Acid battery",
+      "2": "PYLON Lithium-ion",
+      "3": "Dyness Lithium-ion",
+      "4": "Aobo Lithium-ion",
+      "5": "UZ Lithium-ion",
+      "10": "PYLON Force H1",
+      "130": "UZ-HV",
+      "133": "Dyness-HV",
+      // more types may exist in newer firmware
+    },
   },
   {
     reg: "21B6",
@@ -805,6 +823,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Battery capacity",
     unit: "Ah",
     rw: "RW",
+    range: { min: 0, max: 65535 },
   },
   {
     reg: "21B4",
@@ -812,6 +831,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Batt charge efficiency",
     unit: "%",
     rw: "RW",
+    range: { min: 0, max: 100 },
   },
   {
     reg: "21BD",
@@ -819,15 +839,24 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Tempco",
     unit: "mV/°C",
     rw: "RW",
+    range: { min: 0, max: 5 },
   },
 
+  // ───────────────────────────────────────
   // Generator Settings
+  // ───────────────────────────────────────
   {
     reg: "2122",
     section: "Generator Setting",
     field: "GEN Port",
     unit: "enum",
     rw: "RW",
+    options: {
+      "0": "Disable",
+      "1": "Generator",
+      "2": "Smart Load",
+      "3": "Inverter Input",
+    },
   },
   {
     reg: "2156",
@@ -835,6 +864,11 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Generator Dry force ON/OFF",
     unit: "enum",
     rw: "RW",
+    options: {
+      "0": "Auto",
+      "1": "On",
+      "2": "Off",
+    },
   },
   {
     reg: "2157",
@@ -842,6 +876,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Start When SOC Below",
     unit: "%",
     rw: "RW",
+    range: { min: 0, max: 100 },
   },
   {
     reg: "2158",
@@ -849,6 +884,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Stop When SOC Reaches",
     unit: "%",
     rw: "RW",
+    range: { min: 0, max: 100 },
   },
   {
     reg: "2159",
@@ -856,6 +892,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Start Time (Manual Mode)",
     unit: "time",
     rw: "RW",
+    // usually encoded as HHMM (high byte hour, low byte minute)
   },
   {
     reg: "215A",
@@ -863,6 +900,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Run Duration (Manual Start)",
     unit: "min",
     rw: "RW",
+    range: { min: 0, max: 65535 },
   },
   {
     reg: "215B",
@@ -897,7 +935,9 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     rw: "RW",
   },
 
-  // Generator Runtime Data - Phase L1
+  // ───────────────────────────────────────
+  // Generator Runtime Data
+  // ───────────────────────────────────────
   {
     reg: "136A",
     section: "Generator Runtime",
@@ -918,12 +958,10 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "136D",
     section: "Generator Runtime",
     field: "L1 phase power",
-    decode: fV,
+    decode: (v) => (v as number) / 10, // corrected from fV → power is 0.1W
     unit: "W",
     rw: "R",
   },
-
-  // Generator Runtime Data - Phase L2
   {
     reg: "136F",
     section: "Generator Runtime",
@@ -944,12 +982,10 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "1372",
     section: "Generator Runtime",
     field: "L2 phase power",
-    decode: fV,
+    decode: (v) => (v as number) / 10,
     unit: "W",
     rw: "R",
   },
-
-  // Generator Runtime Data - Phase L3
   {
     reg: "1374",
     section: "Generator Runtime",
@@ -970,12 +1006,10 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "1377",
     section: "Generator Runtime",
     field: "L3 phase power",
-    decode: fV,
+    decode: (v) => (v as number) / 10,
     unit: "W",
     rw: "R",
   },
-
-  // Generator Energy & Frequency
   {
     reg: "1379",
     section: "Generator Runtime",
@@ -1006,7 +1040,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "13C4",
     section: "Generator Summary",
     field: "Phase L1 watt sum",
-    decode: fV,
+    decode: (v) => (v as number) / 10,
     unit: "W",
     rw: "R",
   },
@@ -1014,7 +1048,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "13C6",
     section: "Generator Summary",
     field: "Phase L2 watt sum",
-    decode: fV,
+    decode: (v) => (v as number) / 10,
     unit: "W",
     rw: "R",
   },
@@ -1022,7 +1056,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "13C8",
     section: "Generator Summary",
     field: "Phase L3 watt sum",
-    decode: fV,
+    decode: (v) => (v as number) / 10,
     unit: "W",
     rw: "R",
   },
@@ -1030,7 +1064,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "13CA",
     section: "Generator Summary",
     field: "Phase L1 apparent power sum",
-    decode: fV,
+    decode: (v) => (v as number) / 10,
     unit: "VA",
     rw: "R",
   },
@@ -1038,7 +1072,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "13CC",
     section: "Generator Summary",
     field: "Phase L2 apparent power sum",
-    decode: fV,
+    decode: (v) => (v as number) / 10,
     unit: "VA",
     rw: "R",
   },
@@ -1046,7 +1080,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     reg: "13CE",
     section: "Generator Summary",
     field: "Phase L3 apparent power sum",
-    decode: fV,
+    decode: (v) => (v as number) / 10,
     unit: "VA",
     rw: "R",
   },
@@ -1067,7 +1101,9 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     rw: "R",
   },
 
+  // ───────────────────────────────────────
   // Network Settings
+  // ───────────────────────────────────────
   {
     reg: "3060",
     section: "Network Setting",
@@ -1083,13 +1119,25 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     rw: "RW",
   },
 
+  // ───────────────────────────────────────
   // Grid Settings / Protection
+  // ───────────────────────────────────────
   {
     reg: "5101",
     section: "Grid Settings",
     field: "Standard Code",
     unit: "enum",
     rw: "RW",
+    // Most common values from PDF appendix 4.6 (partial list)
+    options: {
+      "0": "VDE-AR-N 4105 (Germany)",
+      "1": "G98 (UK)",
+      "2": "G99 (UK)",
+      "15": "EN50549-1 Ireland",
+      "48": "EN50549-1 Ireland (alternative)",
+      // ... up to 89 possible values in firmware
+      "90": "Custom / Other",
+    },
   },
   {
     reg: "5000",
@@ -1097,6 +1145,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "First Connect Delay Time(s)",
     unit: "s",
     rw: "RW",
+    range: { min: 10, max: 600 },
   },
   {
     reg: "5001",
@@ -1104,13 +1153,15 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Reconnect Delay Time (s)",
     unit: "s",
     rw: "RW",
+    range: { min: 10, max: 900 },
   },
   {
     reg: "502E",
     section: "Grid Settings",
     field: "First Connect Power Gradient(%/min)",
-    unit: "s (ramp)",
+    unit: "%/min",
     rw: "RW",
+    range: { min: 1, max: 100 },
   },
   {
     reg: "5019",
@@ -1118,6 +1169,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Reconnect Power Gradient(%/min)",
     unit: "%/min",
     rw: "RW",
+    range: { min: 1, max: 100 },
   },
 
   // Level 1 Protection
@@ -1128,6 +1180,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     decode: fHz,
     unit: "Hz",
     rw: "RW",
+    // range depends on grid code (50 Hz: ~50.2–52.0, 60 Hz: ~60.2–62.0)
   },
   {
     reg: "5003",
@@ -1182,7 +1235,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     rw: "RW",
   },
 
-  // Level 2 Protection
+  // Level 2 Protection (similar ranges, usually stricter)
   {
     reg: "500A",
     section: "Grid Settings",
@@ -1301,6 +1354,10 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Under Frequency Derating (toggle)",
     unit: "bool",
     rw: "RW",
+    options: {
+      "0": "Disabled",
+      "1": "Enabled",
+    },
   },
   {
     reg: "501E",
@@ -1334,6 +1391,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Derated Power(%)",
     unit: "%",
     rw: "RW",
+    range: { min: 0, max: 110 },
   },
   {
     reg: "510E",
@@ -1341,6 +1399,10 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Island Detection (toggle)",
     unit: "bool",
     rw: "RW",
+    options: {
+      "0": "Disabled",
+      "1": "Enabled",
+    },
   },
   {
     reg: "5115",
@@ -1348,6 +1410,10 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Terminal Resistor (toggle)",
     unit: "bool",
     rw: "RW",
+    options: {
+      "0": "Disabled",
+      "1": "Enabled",
+    },
   },
 
   // Advanced Settings
@@ -1364,6 +1430,10 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Meter location",
     unit: "enum",
     rw: "RW",
+    options: {
+      "0": "CT on Grid (Meter on Grid)",
+      "1": "CT on Load (Meter on Load)",
+    },
   },
   {
     reg: "30B9",
@@ -1378,6 +1448,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Reactive power control setting time (s)",
     unit: "s",
     rw: "RW",
+    range: { min: 0, max: 120 },
   },
   {
     reg: "5030",
@@ -1385,6 +1456,16 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Reactive power control mode",
     unit: "enum",
     rw: "RW",
+    options: {
+      "0": "Pure active power",
+      "1": "cosφ = const.",
+      "2": "Q = const.",
+      "3": "cosφ(P)",
+      "4": "Q(U)",
+      "5": "AUTO P(U) (TW CNS15382)",
+      "9": "Q(P) Curve",
+      // other values may exist
+    },
   },
   {
     reg: "5031",
@@ -1393,6 +1474,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     unit: "×1000",
     rw: "RW",
     decode: div(1000),
+    range: { min: -1000, max: 1000 },
   },
   {
     reg: "2100",
@@ -1400,6 +1482,12 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     field: "Hybrid work mode",
     unit: "enum",
     rw: "RW",
+    options: {
+      "0": "Self used mode",
+      "1": "Feed-in priority mode",
+      "2": "Reserved",
+      "3": "Back-up mode",
+    },
   },
   {
     reg: "1A44",
@@ -1629,11 +1717,19 @@ export const readInverterModbusRegisters = async (
     const grouped: Record<string, any> = {};
     for (const m of MODBUS_REGISTER_MAP) {
       const rawVal = rawMap[m.reg.toUpperCase()] ?? null;
-      const pretty = m.decode
+      let pretty = m.decode
         ? m.decode(Number(rawVal))
         : rawVal === null
           ? null
           : Number(rawVal);
+
+      // Map enum values if options exist
+      if (pretty !== null && m.options) {
+        const strVal = String(pretty);
+        if (m.options[strVal]) {
+          pretty = m.options[strVal];
+        }
+      }
 
       if (!grouped[m.section]) {
         grouped[m.section] = {};
@@ -1645,6 +1741,8 @@ export const readInverterModbusRegisters = async (
         reg: m.reg,
         rw: m.rw ?? "RW",
         raw: rawVal,
+        options: m.options,
+        range: m.range,
       };
     }
 
