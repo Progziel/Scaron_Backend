@@ -1558,21 +1558,33 @@ export const readInverterModbusRegisters = async (
       response.data?.length || 0,
     );
 
-    let rows = response.data || [];
-    console.log("rows", rows);
+    let rows: any[] = [];
+    const rawData = response.data;
 
-    // FIX: Ensure rows is an array before iterating
-    if (!Array.isArray(rows)) {
-      console.warn("⚠️ WARNING: response.data is not an array:", typeof rows);
-      // If it's a single object, wrap it? Or just treat as empty?
-      // Safest to treat as empty if we expect a list, or wrap if it looks like a single entry.
-      // For now, let's treat it as empty to fail safely.
+    // Debug raw type
+    console.log(
+      "📡 Raw Response Type:",
+      typeof rawData,
+      "IsArray:",
+      Array.isArray(rawData),
+    );
+
+    if (Array.isArray(rawData)) {
+      rows = rawData;
+    } else if (typeof rawData === "object" && rawData !== null) {
+      // If it's a flat object like {"5000": "10"}, treat it as a single row containing all registers
+      // OR map it to an array. The loop below expects objects.
+      // If the response is {"5000": "10", "5001": "20"}, we can wrap it as [rawData]
+      console.log("⚠️ Response is an object, treating as single row");
+      rows = [rawData];
+    } else {
+      console.warn("⚠️ Unexpected response format:", typeof rawData);
       rows = [];
     }
 
     // If empty response, log warning
     if (rows.length === 0) {
-      console.warn("⚠️ WARNING: Third-party API returned empty data array!");
+      console.warn("⚠️ WARNING: Third-party API returned empty data!");
       console.warn("⚠️ Possible reasons:");
       console.warn("   1. Device is offline or not responding");
       console.warn("   2. Device doesn't support Modbus register reading");
@@ -1584,7 +1596,7 @@ export const readInverterModbusRegisters = async (
         RegisterCount: regsToRead.length,
       });
     } else {
-      console.log("✅ Received", rows.length, "register values from device");
+      console.log("✅ Received data from device");
     }
 
     // Build raw register map from response
