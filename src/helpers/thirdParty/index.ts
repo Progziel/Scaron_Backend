@@ -1558,10 +1558,20 @@ export const readInverterModbusRegisters = async (
       response.data?.length || 0,
     );
 
-    const rows = response.data || [];
+    let rows = response.data || [];
     console.log("rows", rows);
+
+    // FIX: Ensure rows is an array before iterating
+    if (!Array.isArray(rows)) {
+      console.warn("⚠️ WARNING: response.data is not an array:", typeof rows);
+      // If it's a single object, wrap it? Or just treat as empty?
+      // Safest to treat as empty if we expect a list, or wrap if it looks like a single entry.
+      // For now, let's treat it as empty to fail safely.
+      rows = [];
+    }
+
     // If empty response, log warning
-    if (!rows || rows.length === 0) {
+    if (rows.length === 0) {
       console.warn("⚠️ WARNING: Third-party API returned empty data array!");
       console.warn("⚠️ Possible reasons:");
       console.warn("   1. Device is offline or not responding");
