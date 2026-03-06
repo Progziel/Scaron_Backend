@@ -14,18 +14,19 @@ router.post(
   "/redirection/getV1000Line",
   async (req: Request, res: Response): Promise<any> => {
     try {
+      console.log("getVLine");
       const response = await getV1000Line(
-        req.body.MemberID,
+        process.env.MONITOR_ACCOUNT_ID as string,
         req.body.GroupAutoID,
         req.body.Type,
-        req.body.date
+        req.body.date,
       );
       return res.status(200).json(response);
     } catch (error: any) {
       console.error("Error fetching V1000 Line data:", error);
       return res.status(500).json(error.message);
     }
-  }
+  },
 );
 
 router.post(
@@ -34,14 +35,14 @@ router.post(
     try {
       const response = await plantsAlertById(
         req.body.GoodsID,
-        req.body.MemberID
+        req.body.MemberID,
       );
       return res.status(200).json(response);
     } catch (error: any) {
       console.error("Error fetching Log Info:", error);
       return res.status(500).json(error.message);
     }
-  }
+  },
 );
 
 router.post(
@@ -50,16 +51,16 @@ router.post(
     try {
       const response = await getHybridLine(
         req.body.GoodsID,
-        req.body.MemberID,
+        process.env.MONITOR_ACCOUNT_ID as string,
         req.body.Type,
-        req.body.date
+        req.body.date,
       );
       return res.status(200).json(response);
     } catch (error: any) {
       console.error("Error fetching Hybrid Line:", error);
       return res.status(500).json(error.message);
     }
-  }
+  },
 );
 
 router.post(
@@ -73,7 +74,7 @@ router.post(
       console.error("Error fetching Battery Device Data:", error);
       return res.status(500).json(error.message);
     }
-  }
+  },
 );
 
 export default router;

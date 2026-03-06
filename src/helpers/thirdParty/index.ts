@@ -18,8 +18,8 @@ export const getOperationSignature = async (
   Password: string,
 ): Promise<ApiResponse> => {
   const data = qs.stringify({
-    MemberID: MemberID,
-    Password: Password,
+    MemberID: process.env.SERVICE_ACCOUNT_ID as string,
+    Password: process.env.SERVICE_ACCOUNT_PASS as string,
   });
 
   const config = {
@@ -152,7 +152,7 @@ export const insertGroupInfo = async (
   Sign: string,
 ): Promise<ApiResponse> => {
   const data = qs.stringify({
-    MemberID,
+    MemberID: process.env.MONITOR_ACCOUNT_ID as string,
     GroupName,
     StartDate,
     PlantType,
@@ -253,16 +253,13 @@ export const InvertersOfPlant = async (
   GroupAutoID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
-    // "progziel01",
-    // "123456"
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
-
-  // logger("Sign", Sign);
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
   }
+
   const data = new FormData();
   data.append("MemberID", MemberID);
   data.append("GroupAutoID", GroupAutoID);
@@ -301,10 +298,9 @@ export const ModifyPlant = async (
   Lat: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
-  // logger("Sign", Sign);
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
   }
@@ -351,7 +347,7 @@ export const insertInverterInfo = async (
   console.log("============inside inverter inffooo========================");
   logger("\n\n\n Hitting Openapi/insertInverterInfo endpoint \n\n");
   const Sign = await getSign(
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
@@ -393,7 +389,7 @@ export const insertDatalogger = async (
   DataloggerID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
@@ -435,7 +431,7 @@ export const getDeviceBySN = async (
   MemberID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
@@ -472,10 +468,8 @@ export const getDataForGraph = async (
   MemberID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
-    // MemberID,
-    // process.env.MONITOR_ACCOUNT_PASSWORD as string
   );
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
@@ -513,7 +507,7 @@ export const plantsAlertById = async (
   MemberID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
@@ -1776,7 +1770,7 @@ export const writeInverterModbusRegisters = async (
   callbackUrl?: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
   if (Sign.status === false) {
@@ -1788,7 +1782,7 @@ export const writeInverterModbusRegisters = async (
 
   const data = new FormData();
   data.append("GoodsID", GoodsID);
-  data.append("MemberID", MemberID);
+  data.append("MemberID", process.env.MONITOR_ACCOUNT_ID as string);
   data.append("ModbusArr", JSON.stringify(registerValues));
   data.append("url", url);
   data.append("Sign", Sign);
@@ -1879,7 +1873,7 @@ export const getHybridLine = async (
 ): Promise<ApiResponse> => {
   try {
     const Sign = await getSign(
-      MemberID,
+      process.env.MONITOR_ACCOUNT_ID as string,
       process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
     if (Sign.status === false) {
@@ -1889,7 +1883,7 @@ export const getHybridLine = async (
     const data = new FormData();
     data.append("GoodsID", GoodsID);
     data.append("Type", Type);
-    data.append("MemberID", MemberID);
+    data.append("MemberID", process.env.MONITOR_ACCOUNT_ID as string);
     data.append("date", date);
     data.append("Sign", Sign);
 
@@ -1951,7 +1945,7 @@ export const getEndUserSummaryInfo = async (
 export const getGroupDetail = async (MemberID: string, GroupAutoID: string) => {
   try {
     const Sign = await getSign(
-      MemberID,
+      process.env.MONITOR_ACCOUNT_ID as string,
       process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
     if (Sign.status === false) {
@@ -1959,7 +1953,7 @@ export const getGroupDetail = async (MemberID: string, GroupAutoID: string) => {
     }
 
     const data = new FormData();
-    data.append("MemberID", MemberID);
+    data.append("MemberID", process.env.MONITOR_ACCOUNT_ID as string);
     data.append("GroupAutoID", GroupAutoID);
     data.append("Sign", Sign);
 
@@ -1990,7 +1984,7 @@ export const deleteInverterInfo = async (
 
   if (!Sign) {
     Sign = await getSign(
-      MemberID,
+      process.env.MONITOR_ACCOUNT_ID as string,
       process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
 

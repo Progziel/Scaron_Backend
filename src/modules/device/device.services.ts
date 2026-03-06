@@ -54,26 +54,46 @@ class DeviceService {
     //   deviceType !== "BATTERY" &&
     //   (await insertInverterInfo(plant.customer.email, plant.AutoId || "", sn));
     if (deviceType != "BATTERY") {
-      const bind = await insertInverterInfo(
-        plant.customer.email,
-        plant.AutoId || "",
-        sn,
-      );
-      console.log("third party response ", bind);
-      if (bind.status == false) {
-        createLogs({
-          userId: user.id,
-          action: "Binding Device to external system",
-          logType: LogType.DEVICE,
-          logData: {
-            deviceType: deviceType,
-            sn: sn,
-            plantId: plantId,
-            customerId: plant.customerId,
-          },
-          description: `Device SN: ${sn} binding to Plant: ${plant.name} by ${user.email}`,
-        });
-        throw new HttpError("Failed to bind device", "external-api-error", 500);
+      const memberID = process.env.MONITOR_ACCOUNT_ID as string;
+
+      // Step 1: Try to add/bind the inverter to the plant directly
+      let bind = await insertInverterInfo(memberID, plant.AutoId || "", sn);
+      logger("insertInverterInfo (first attempt) response", bind);
+
+      // Step 2: If binding failed, the inverter may already be registered elsewhere.
+      //         Delete it from the platform first, then retry binding.
+      if (bind.status === false) {
+        logger(
+          "Binding failed — attempting deleteInverterInfo before retry...",
+        );
+
+        const deleteResult = await deleteInverterInfo(memberID, sn);
+        logger("deleteInverterInfo result", deleteResult);
+
+        // Retry binding after deletion
+        bind = await insertInverterInfo(memberID, plant.AutoId || "", sn);
+        logger("insertInverterInfo (retry after delete) response", bind);
+
+        // If retry also fails, throw error
+        if (bind.status === false) {
+          createLogs({
+            userId: user.id,
+            action: "Binding Device to external system",
+            logType: LogType.DEVICE,
+            logData: {
+              deviceType: deviceType,
+              sn: sn,
+              plantId: plantId,
+              customerId: plant.customerId,
+            },
+            description: `Device SN: ${sn} failed to bind to Plant: ${plant.name} by ${user.email}`,
+          });
+          throw new HttpError(
+            "Inverter does not exist on main account",
+            "external-api-error",
+            500,
+          );
+        }
       }
     }
 
@@ -380,7 +400,7 @@ class DeviceService {
       deviceDetails =
         batteryData.find((b: any) => b.GoodsID === device.sn) || {};
     } else {
-      deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
+      deviceDetails = await getDeviceBySN(device.sn, process.env.MONITOR_ACCOUNT_ID as string);
     }
 
     return deviceDetailFilter({ ...device, ...deviceDetails });
@@ -433,7 +453,7 @@ class DeviceService {
     // Get Device From third party
     const deviceDetails = await getDataForGraph(
       device.sn,
-      device.customer.email,
+      process.env.MONITOR_ACCOUNT_ID as string,
     );
 
     // logger("deviceDetails", deviceDetails);
@@ -518,7 +538,7 @@ class DeviceService {
     if (!checkDevice) throw new HttpError("Device not found", "not found", 404);
 
     // Call external API to delete datalogger
-    const memberID = checkDevice.customer?.email;
+    const memberID = process.env.MONITOR_ACCOUNT_ID as string;
     const GoodsID = checkDevice.plant?.AutoId;
     // User requested to use DSN (Datalogger SN) for DataloggerID parameter
     // Fallback to SN if DSN is not available
@@ -603,7 +623,7 @@ class DeviceService {
 
       const data = await readInverterModbusRegisters(
         sn,
-        customerEmail, // Use email instead of memberId parameter
+        process.env.MONITOR_ACCOUNT_ID as string, // Use email instead of memberId parameter
         registerList,
       );
 
@@ -1083,7 +1103,7 @@ class DeviceService {
     if (!device) throw new HttpError("Device not found", "not found", 404);
     let reportData = await getHybridLine(
       device.sn,
-      device.customer.email,
+      process.env.MONITOR_ACCOUNT_ID as string,
       type,
       date,
     );

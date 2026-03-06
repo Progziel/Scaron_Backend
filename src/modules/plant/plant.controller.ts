@@ -20,23 +20,26 @@ class PlantController {
       const { error, value } = plantValidation.validate({
         ...req.body,
       });
+
       if (error) {
         return next(HttpError.validationError(error.details[0].message));
       }
+
       const plant = await PlantServices.createPlant(
         value as PlantInterface,
-        user as User
+        user as User,
       );
+
       if (plant) {
         return sendResponse(
           res,
           201,
           "Plant created successfully",
           plant,
-          "success"
+          "success",
         );
       }
-    }
+    },
   );
 
   public static getAllPlants = asyncHandler(
@@ -63,18 +66,19 @@ class PlantController {
         Number(startCapacity),
         Number(endCapacity),
         Number(latitude),
-        Number(longitude)
+        Number(longitude),
       );
+
       if (plants) {
         return sendResponse(
           res,
           200,
           "Plants fetched successfully",
           plants,
-          "success"
+          "success",
         );
       }
-    }
+    },
   );
 
   public static getPlantById = asyncHandler(
@@ -88,23 +92,23 @@ class PlantController {
           200,
           "Plant fetched successfully",
           plant,
-          "success"
+          "success",
         );
       }
-    }
+    },
   );
 
   // Get Device List of Plant
   public static getDeviceListOfPlant = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const { AutoID, type = "INVERTER", email } = req.query;
- 
+
       if (!AutoID || !email)
         return next(HttpError.badRequest("Plant ID or Email is required"));
       const device = await PlantServices.getDeviceListOfPlantService(
         AutoID as string,
         type as string,
-        email as string
+        email as string,
       );
       if (device) {
         return sendResponse(
@@ -112,10 +116,10 @@ class PlantController {
           200,
           "Device List fetched successfully",
           device,
-          "success"
+          "success",
         );
       }
-    }
+    },
   );
 
   // Update Plant Details
@@ -125,20 +129,23 @@ class PlantController {
       const { error, value } = updatePlantValidation.validate({
         ...req.body,
       });
+
       if (error) {
         return next(HttpError.validationError(error.details[0].message));
       }
+
       const plant = await PlantServices.updatePlantService(value, user as User);
+
       if (plant) {
         return sendResponse(
           res,
           200,
           "Plant updated successfully",
           plant,
-          "success"
+          "success",
         );
       }
-    }
+    },
   );
 
   // Get Plant Flow Diagram data
@@ -147,7 +154,7 @@ class PlantController {
       const { plantId } = req.query;
       if (!plantId) return next(HttpError.badRequest("Plant ID is required"));
       const device: any = await PlantServices.getPlantFlowDiagramService(
-        plantId as string
+        plantId as string,
       );
       if (device) {
         return sendResponse(
@@ -155,10 +162,10 @@ class PlantController {
           200,
           "Device List fetched successfully",
           device,
-          "success"
+          "success",
         );
       }
-    }
+    },
   );
   // Delete Plant
   public static deletePlant = asyncHandler(
@@ -169,7 +176,7 @@ class PlantController {
       const plant = await PlantServices.deletePlantService(
         AutoId as string,
         CustomerEmail as string,
-        user as User
+        user as User,
       );
       if (plant) {
         return sendResponse(
@@ -177,10 +184,10 @@ class PlantController {
           200,
           "Plant deleted successfully",
           plant,
-          "success"
+          "success",
         );
       }
-    }
+    },
   );
 
   // Get Analytics Count (uses optimized plant analytics summary)
@@ -188,7 +195,7 @@ class PlantController {
     async (req: Request, res: Response, next: NextFunction) => {
       const userId = req.user.id;
       const analytics = await PlantServices.getAnalyticsCountService(
-        userId as string
+        userId as string,
       );
       if (analytics) {
         return sendResponse(
@@ -196,12 +203,12 @@ class PlantController {
           200,
           "Analytics Count fetched successfully",
           analytics,
-          "success"
+          "success",
         );
       }
 
       return [];
-    }
+    },
   );
 
   // Get Plant Analytics Summary (NEW - Optimized)
@@ -209,18 +216,18 @@ class PlantController {
     async (req: Request, res: Response, next: NextFunction) => {
       const { userId } = req.query;
       const userIdToUse = userId || req.user.id;
-      
+
       const analytics = await PlantServices.getPlantAnalyticsSummaryService(
-        userIdToUse as string
+        userIdToUse as string,
       );
-      
+
       if (analytics) {
         return sendResponse(
           res,
           200,
           "Plant Analytics Summary fetched successfully",
           analytics,
-          "success"
+          "success",
         );
       }
 
@@ -234,9 +241,9 @@ class PlantController {
           totalGeneration: 0,
           totalKwp: 0,
         },
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   static plantOverView = asyncHandler(
@@ -245,7 +252,7 @@ class PlantController {
       const { plantId } = req.query;
       if (!plantId) return next(HttpError.badRequest("Plant ID is required"));
       const plantCount = await PlantServices.plantCountByIdService(
-        plantId as string
+        plantId as string,
       );
       if (plantCount) {
         return sendResponse(
@@ -253,10 +260,10 @@ class PlantController {
           200,
           "Plant Count fetched successfully",
           plantCount,
-          "success"
+          "success",
         );
       }
-    }
+    },
   );
 }
 export default PlantController;

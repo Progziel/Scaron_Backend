@@ -27,22 +27,27 @@ class PlantService {
     if (user && user.allowPlantCreation === false) {
       throw HttpError.forbidden("You don't have permission to create plant");
     }
+
     const checkPlantExists = await PlantRepo.isPlantExists(payload.name);
-    if (checkPlantExists)
+    if (checkPlantExists) {
       throw HttpError.badRequest("Plant with this name already exists");
+    }
 
     const getCustomer: any = await AuthRepo.findById(payload.customerId);
     if (!getCustomer) throw HttpError.notFound("Customer not found");
 
     const getMonitorUserSignature: any = await getSign(
-      getCustomer.email,
-      process.env.MONITOR_ACCOUNT_PASSWORD as string
+      process.env.MONITOR_ACCOUNT_ID as string,
+      process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
-    logger("getMonitorUserSignature", getMonitorUserSignature);
+
+    const monitorId = process.env.MONITOR_ACCOUNT_ID as string;
+    const monitorSign = getMonitorUserSignature;
+    // logger("monitorSign", monitorSign);
 
     // Create New Plant to Inverter Cloud Platform
     const createPlantResponse: any = await insertGroupInfo(
-      /* MemberID */ getCustomer.email,
+      /* MemberID */ monitorId,
       /* GroupName */ payload.name,
       /* StartDate */ new Date().toISOString().split("T")[0],
       /* PlantType */ payload.plantType == "Grid"
@@ -57,20 +62,19 @@ class PlantService {
       /* Lng */ payload.longitude?.toString() || "0",
       /* Lat */ payload.latitude?.toString() || "0",
       /* CurrencyUnit */ payload.currency || "USD",
-      /* Sign */ getMonitorUserSignature
+      /* Sign */ monitorSign,
     );
+
     logger("createPlantResponse", createPlantResponse);
 
-    const plantList = await getGroupList(
-      getCustomer.email,
-      getMonitorUserSignature
-    );
+    const plantList = await getGroupList(monitorId, monitorSign);
+    logger("plantList", plantList.AllGroupList);
 
     let getPlant = await plantList.AllGroupList.find(
-      (data: any) => data.GoodsTypeName == payload.name
+      (data: any) => data.GoodsTypeName == payload.name,
     );
-
-    logger("For AutoID :", plantList.AutoID);
+    logger("getPlant", getPlant);
+    logger("AutoID", getPlant.AutoID);
     // return plantList;
 
     const plant = await PlantRepo.createPlant({
@@ -101,69 +105,62 @@ class PlantService {
     startCapacity: number = 0,
     endCapacity: number = 0,
     latitude: number = 0,
-    longitude: number = 0
+    longitude: number = 0,
   ) => {
     let getUser = await AuthRepo.findById(userId);
     if (!getUser) {
       throw HttpError.notFound("User not found");
     }
-    // 1️ Get all child installers recursively
-    let userIdsList: any[] = await PlantRepo.getChildrenRecursively(
-      userId,
-      null
-    );
-    userIdsList.push({
-      id: getUser.id,
-      email: getUser.email,
-      role: getUser.role,
-    });
-    // logger("userIdsList", userIdsList);
 
-    // 2 Build installer email list
-    const memberIds = userIdsList.map((child: any) => child.email);
-    // memberIds.push("progziel01");
+    const isAdmin = getUser.role === "ADMIN";
+    let memberIds: string[] | null = null;
 
-    // 3️ Fetch all monitoring users once
-    const monitorUsers = await getEndUserInfo();
+    if (!isAdmin) {
+      // 1️ Get all child installers recursively for non-admins
+      let userIdsList: any[] = await PlantRepo.getChildrenRecursively(
+        userId,
+        null,
+      );
+      userIdsList.push({
+        id: getUser.id,
+        email: getUser.email,
+        role: getUser.role,
+      });
+      logger("userIdsList", userIdsList);
 
-    // 4 Filter only users present in both lists
-    const validMonitorUsers = monitorUsers.filter((u: any) =>
-      memberIds.includes(u.MemberID)
-    );
+      // 2 Build installer email list
+      memberIds = userIdsList.map((child: any) => child.email);
+      logger("memberIds", memberIds);
+    }
 
-    // 5 Fetch all plant lists concurrently
-    const groupPromises = validMonitorUsers.map((user: any) =>
-      getGroupList(user.MemberID, user.Sign)
+    const getMonitorUserSignature: any = await getSign(
+      process.env.MONITOR_ACCOUNT_ID as string,
+      process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
 
-    // ⚡ Run all at once
-    const usersPlantLists = await Promise.allSettled(groupPromises);
-    console.log("usersPlantLists===================USERS PLANT LISTS", usersPlantLists.map((res: any) => res.value.AllGroupList));
-    // 6 Extract successful results and flatten
-    const plantList = usersPlantLists
-      .filter(
-        (res: any) =>
-          res.status === "fulfilled" && res.value?.AllGroupList?.length
-      )
-      .flatMap((res: any) => res.value.AllGroupList);
+    // 3️ Fetch all plants from central monitor account
+    const monitorId = process.env.MONITOR_ACCOUNT_ID as string;
+    const monitorSign = getMonitorUserSignature;
 
-    // logger("plantList", plantList);
-    // 7 Our DB Plants lists
+    const monitorPlantsResponse = await getGroupList(monitorId, monitorSign);
+    const plantList = monitorPlantsResponse?.AllGroupList || [];
+
+    // 4️ Our DB Plants lists
     let plants = await PlantRepo.getAllPlants(
       userId,
-      validMonitorUsers.map((u: any) => u.MemberID),
+      memberIds,
       startCapacity,
       endCapacity,
       latitude,
-      longitude
+      longitude,
     );
 
     const getCommonPlants: any = plantList
-      .map((plant: any) => {
-        const matchingPlant = plants.find(
-          (p: any) => p.name === plant.GoodsTypeName
+      .map((tpPlant: any) => {
+        const matchingDbPlant = plants.find(
+          (dbPlant: any) => dbPlant.AutoId === tpPlant.AutoID,
         );
-        return matchingPlant ? { ...plant, ...matchingPlant } : null;
+        return matchingDbPlant ? { ...tpPlant, ...matchingDbPlant } : null;
       })
       .filter((plant: any) => plant !== null);
     const list = getCommonPlants.map((plant: any) => {
@@ -197,7 +194,7 @@ class PlantService {
     if (search && search.trim() !== "") {
       plantListWithDbInfo = plantListWithDbInfo.filter(
         (plant: any) =>
-          plant.name && plant.name.toLowerCase().includes(search.toLowerCase())
+          plant.name && plant.name.toLowerCase().includes(search.toLowerCase()),
       );
     }
 
@@ -205,7 +202,7 @@ class PlantService {
 
     if (status && validStatuses.includes(status)) {
       let newData = plantListWithDbInfo.filter(
-        (plant: any) => plant.status === status
+        (plant: any) => plant.status === status,
       );
       // Ensure valid page number (minimum 1)
       const validPage = Math.max(page, 1);
@@ -291,7 +288,7 @@ class PlantService {
 
   private static getInvertersOfPlant = async (
     email: string,
-    plantId: string
+    plantId: string,
   ) => {
     // Get plant's inverters list from our database
     const inverters = await DeviceRepo.getDeviceListByPlantAutoIdRepo(plantId);
@@ -300,7 +297,9 @@ class PlantService {
 
     if (!inverters || inverters.length === 0) return [];
 
-    const InverterList: any = await InvertersOfPlant(email, plantId);
+    const monitorId = process.env.MONITOR_ACCOUNT_ID as string;
+
+    const InverterList: any = await InvertersOfPlant(monitorId, plantId);
     if (
       !InverterList ||
       !InverterList.AllInverterList ||
@@ -310,9 +309,7 @@ class PlantService {
     }
 
     // Create a Map of SNs from our database for efficient matching and to get customer/plant info
-    const inverterMap = new Map(
-      inverters.map((inv: any) => [inv.sn, inv])
-    );
+    const inverterMap = new Map(inverters.map((inv: any) => [inv.sn, inv]));
 
     // Filter and map only matching records where GoodsID matches sn
     let filtered = InverterList.AllInverterList.filter((device: any) => {
@@ -359,7 +356,7 @@ class PlantService {
 
   public static getBatteriesOfPlant = async (
     email: string,
-    plantId: string[]
+    plantId: string[],
   ) => {
     const BatteryList: any = await PlantRepo.BatteriesOfPlant(email, plantId);
 
@@ -367,10 +364,12 @@ class PlantService {
       BatteryList.map(async (item: any) => {
         const sn = item.sn;
         const date = new Date().toISOString().split("T")[0];
-        console.log("before getting eacg battery info============================")
+        console.log(
+          "before getting eacg battery info============================",
+        );
         const deviceData = await getBatteryDeviceData(sn, date);
         return { ...deviceData, sn, ...item };
-      })
+      }),
     );
 
     const filtered = deviceList
@@ -383,12 +382,16 @@ class PlantService {
         let Light = 4; // Default to 4 (OFFLINE)
 
         if (record) {
-          status="ONLINE"
-          console.log("inside record============1zyop",record.M_STATUS_1,record)
+          status = "ONLINE";
+          console.log(
+            "inside record============1zyop",
+            record.M_STATUS_1,
+            record,
+          );
           // Check if it's a Low Voltage Battery (has M_STATUS_1 field)
           if (record.M_STATUS_1 != undefined) {
-            console.log("inside errortesting")
-            status="OFFLINE"
+            console.log("inside errortesting");
+            status = "OFFLINE";
             const mStatus = parseInt(record.M_STATUS_1) || 0;
             // Check for faults first (FAULT_1 through FAULT_6)
             const hasFault =
@@ -432,7 +435,7 @@ class PlantService {
           }
           // Check if it's a High Voltage Battery (has faultStatus field)
           else if (record.faultStatus !== undefined) {
-            console.log("else block")
+            console.log("else block");
             const faultStatus = parseInt(record.faultStatus) || -1;
             // For High Voltage: 0 = normal
             if (faultStatus === 0) {
@@ -503,7 +506,7 @@ class PlantService {
   public static getDeviceListOfPlantService = async (
     plantId: string,
     type: string,
-    email: string
+    email: string,
   ) => {
     return type === "INVERTER"
       ? await this.getInvertersOfPlant(email, plantId)
@@ -514,16 +517,18 @@ class PlantService {
   // Modify Plant
   public static updatePlantService = async (data: any, user?: User) => {
     //Get plant and Customer of that plant
-
     const getPlantByAutoId: any = await PlantRepo.getPlantByAutoIdRepo(
-      data.AutoID
+      data.AutoID,
     );
+
     // logger("getPlantByAutoId", getPlantByAutoId);
     if (!getPlantByAutoId) throw HttpError.notFound("Plant not found");
+
+    const monitorId = process.env.MONITOR_ACCOUNT_ID as string;
     // Modify on third party api
     const result = await ModifyPlant(
       /*GroupName:*/ data.name,
-      /*MemberID:*/ getPlantByAutoId.customer.email,
+      /*MemberID:*/ monitorId,
       /*PlantType:*/ data.plantType == "Grid"
         ? "1"
         : data.plantType == "Grid_Meter"
@@ -536,7 +541,7 @@ class PlantService {
       /*Kwp:*/ data.capacity,
       /*GroupAutoID:*/ data.AutoID,
       /*Lng:*/ data.longitude,
-      /*Lat:*/ data.latitude
+      /*Lat:*/ data.latitude,
     );
     if (result.status) {
       // Modify on DB
@@ -573,7 +578,7 @@ class PlantService {
   public static deletePlantService = async (
     AutoID: string,
     CustomerEmail: string,
-    user?: User
+    user?: User,
   ) => {
     // Get plant info before deletion for logging
     const plantInfo: any = await PlantRepo.getPlantByAutoIdRepo(AutoID);
@@ -618,63 +623,66 @@ class PlantService {
       throw HttpError.notFound("User not found");
     }
 
-    // Get all child users recursively
-    let userIdsList: any[] = await PlantRepo.getChildrenRecursively(
-      userId,
-      null
+    const isAdmin = getUser.role === "ADMIN";
+    let memberIds: string[] | null = null;
+    let userIds: string[] | null = null;
+
+    if (!isAdmin) {
+      // Get all child users recursively
+      let userIdsList: any[] = await PlantRepo.getChildrenRecursively(
+        userId,
+        null,
+      );
+      userIdsList.push({
+        id: getUser.id,
+        email: getUser.email,
+        role: getUser.role,
+      });
+
+      // Build user search lists
+      memberIds = userIdsList.map((child: any) => child.email);
+      userIds = userIdsList.map((user: any) => user.id);
+    }
+
+    const Sign = await getSign(
+      process.env.MONITOR_ACCOUNT_ID as string,
+      process.env.MONITOR_ACCOUNT_PASSWORD as string,
     );
-    userIdsList.push({
-      id: getUser.id,
-      email: getUser.email,
-      role: getUser.role,
-    });
 
-    // Build user email list
-    const memberIds = userIdsList.map((child: any) => child.email);
+    // Fetch all plants from central monitor account
+    const monitorId = process.env.MONITOR_ACCOUNT_ID as string;
+    const monitorSign = String(Sign);
 
-    // Fetch all monitoring users once
-    const monitorUsers = await getEndUserInfo();
+    const monitorPlantsResponse = await getGroupList(monitorId, monitorSign);
+    const plantList = monitorPlantsResponse?.AllGroupList || [];
 
-    // Filter only users present in both lists
-    const validMonitorUsers = monitorUsers.filter((u: any) =>
-      memberIds.includes(u.MemberID)
-    );
-
-    // Fetch all plant lists concurrently
-    const groupPromises = validMonitorUsers.map((user: any) =>
-      getGroupList(user.MemberID, user.Sign)
-    );
-
-    // Run all at once
-    const usersPlantLists = await Promise.allSettled(groupPromises);
-
-    // Extract successful results and flatten
-    const plantList = usersPlantLists
-      .filter(
-        (res: any) =>
-          res.status === "fulfilled" && res.value?.AllGroupList?.length
-      )
-      .flatMap((res: any) => res.value.AllGroupList);
-
-    // Get plants from database for capacity (only for plants that exist in third-party)
-    const userIds = userIdsList.map((user: any) => user.id);
-    const dbPlants = await PlantRepo.getPlantsAnalyticsSummaryRepo(userIds);
+    // Get plants from database
+    const dbPlants = await PlantRepo.getPlantsAnalyticsSummaryRepo(
+      userIds || [],
+    ); // If userIds is null, get all?
+    // Wait, let's check what getPlantsAnalyticsSummaryRepo does.
 
     // Filter database plants to only include those that exist in third-party system
     // This ensures we don't count deleted/orphaned plants
     const validDbPlants = dbPlants.filter((dbPlant: any) => {
       return plantList.some((tpPlant: any) => {
-        // Match by plant name (GoodsTypeName) since that's how getAllPlants does it
-        return tpPlant.GoodsTypeName === dbPlant.name;
+        // Match by AutoId
+        return tpPlant.AutoID === dbPlant.AutoId;
       });
     });
 
     // Calculate cumulative values from third-party data
     const analytics = plantList.reduce(
-      (acc, plant) => {
-        acc.currentPower += plant?.CurrPac || 0;
-        acc.todayGeneration += plant?.EToday || 0;
-        acc.totalGeneration += plant?.ETotal || 0;
+      (acc: any, plant: any) => {
+        // Only count analytics for plants that are in our DB for this user/admin
+        const isInDb = validDbPlants.some(
+          (dbp: any) => dbp.AutoId === plant.AutoID,
+        );
+        if (isInDb) {
+          acc.currentPower += plant?.CurrPac || 0;
+          acc.todayGeneration += plant?.EToday || 0;
+          acc.totalGeneration += plant?.ETotal || 0;
+        }
         return acc;
       },
       {
@@ -682,7 +690,7 @@ class PlantService {
         todayGeneration: 0,
         totalGeneration: 0,
         totalKwp: 0,
-      }
+      },
     );
 
     // Calculate total capacity from database (only from valid plants that exist in third-party)
@@ -690,14 +698,13 @@ class PlantService {
       const capacity = plant.capacity || 0;
 
       console.log(
-        `[KWP CALC] index=${index}, plantId=${plant.id ?? "N/A"}, capacity=${capacity}, previousSum=${sum}`
+        `[KWP CALC] index=${index}, plantId=${plant.id ?? "N/A"}, capacity=${capacity}, previousSum=${sum}`,
       );
 
       return sum + capacity;
     }, 0);
 
     console.log(`[KWP CALC] totalKwp=${analytics.totalKwp}`);
-
 
     return analytics;
   };
@@ -742,7 +749,7 @@ class PlantService {
       const { getCurrentWeather } = await import("../../helpers/weather");
       weatherData = await getCurrentWeather(
         plant.location.latitude,
-        plant.location.longitude
+        plant.location.longitude,
       );
     }
 

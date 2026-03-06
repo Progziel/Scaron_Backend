@@ -25,7 +25,7 @@ class NotificationService {
       plantsList.plants.map(async (plant: any) => {
         let plantAlert = await plantsAlertById(
           plant.AutoID,
-          plant.CustomerEmail
+          process.env.MONITOR_ACCOUNT_ID as string
           // "240260",
           // "progziel01"
         );
@@ -53,10 +53,12 @@ let totalCriticalNum = alerts.flatMap((a: any) => a.infoerror)
 let totalResolvedNum = alerts.flatMap(( a: any)=> a.infoerror)
   .filter(( e: any) => e?.status != "1").length;
 
-  let total_error_num = alerts.reduce(
-    (sum: number, alert: any) => sum + alert?.total_error_num,
-    0
-  );
+  // let total_error_num = alerts.reduce(
+  //   (sum: number, alert: any) => sum + alert?.total_error_num,
+  //   0
+  // );
+
+  let total_error_num = totalResolvedNum + totalCriticalNum;
 
     if (search && alerts.length > 0) {
       // filter alerts based on search term in plantName or infoerror messages
