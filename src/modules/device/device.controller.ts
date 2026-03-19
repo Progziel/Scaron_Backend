@@ -118,10 +118,13 @@ class DeviceController {
         user,
         sn as string,
       );
+
       const deviceOverview: any = await DeviceServices.deviceOverviewService(
         sn as string,
       );
+
       console.log("testing device inside ==", deviceOverview);
+      
       if (device) {
         return sendResponse(
           res,

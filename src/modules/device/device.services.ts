@@ -394,12 +394,13 @@ class DeviceService {
     let deviceDetails: any;
     if (device.deviceType === "BATTERY") {
       const batteryData = await PlantServices.getBatteriesOfPlant(
-        device.customer.email,
+        process.env.MONITOR_ACCOUNT_ID as string,
         [device.plant.AutoId],
       );
       deviceDetails =
         batteryData.find((b: any) => b.GoodsID === device.sn) || {};
     } else {
+      // Inverter Logic Here
       deviceDetails = await getDeviceBySN(device.sn, process.env.MONITOR_ACCOUNT_ID as string);
     }
 

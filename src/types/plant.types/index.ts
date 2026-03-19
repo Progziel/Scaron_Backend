@@ -54,5 +54,6 @@ export const deviceDetailFilter = (details:any)=>{
           todayYield: details?.EToday || 0,
       totalYield: details?.ETotal || 0,
       generationTime: details?.Htotal || "",
+      // ...details
   }
 }
