@@ -586,9 +586,10 @@ export const deletePlantThirdParty = async (
   GroupAutoID: string,
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
-    MemberID,
+    process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
+  
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
   }
