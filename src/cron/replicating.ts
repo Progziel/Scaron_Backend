@@ -20,7 +20,7 @@ import AuthRepo from "../modules/auth/auth.repo";
 cron.schedule("0 0 * * *", async () => {
   // cron.schedule("* * * * *", async () => {
   logger(
-    "=======================[CRON] Pulling data from third party...=======================\n"
+    "=======================[CRON] Pulling data from third party...=======================\n",
   );
 
   try {
@@ -58,7 +58,7 @@ cron.schedule("0 0 * * *", async () => {
         return prisma.thirdPartyUserData.create({
           data: { MemberID: getUser.email, ...payload },
         });
-      })
+      }),
     );
 
     const succeeded = results.filter((r) => r.status === "fulfilled").length;
@@ -72,7 +72,7 @@ cron.schedule("0 0 * * *", async () => {
 // for pulling data from third party for Inverters running on every day at midnight
 cron.schedule("0 0 * * *", async () => {
   logger(
-    "=======================[CRON] Pulling data from third party...=======================\n"
+    "=======================[CRON] Pulling data from third party...=======================\n",
   );
 
   // get Device List from our database
@@ -91,7 +91,7 @@ cron.schedule("0 0 * * *", async () => {
         }
         const deviceDetails = await getDeviceBySN(
           device.sn,
-          device.customer.email
+          device.customer.email,
         );
         // logger("Device Details:", deviceDetails);
 
@@ -117,12 +117,12 @@ cron.schedule("0 0 * * *", async () => {
               deviceDetails?.Light === 1
                 ? "ONLINE"
                 : deviceDetails?.Light === 2
-                ? "FAULT"
-                : deviceDetails?.Light === 3
-                ? "STANDBY"
-                : deviceDetails?.Light === 4
-                ? "OFFLINE"
-                : "UNKNOWN",
+                  ? "FAULT"
+                  : deviceDetails?.Light === 3
+                    ? "STANDBY"
+                    : deviceDetails?.Light === 4
+                      ? "OFFLINE"
+                      : "UNKNOWN",
             currentPower: safeParse(deviceDetails.CurrPac),
             todayGeneration: safeParse(deviceDetails.EToday),
             totalGeneration: safeParse(deviceDetails.ETotal),
@@ -138,22 +138,23 @@ cron.schedule("0 0 * * *", async () => {
           error: err?.message || err,
         });
       }
-    })
+    }),
   );
 
   const succeeded = insertResults.filter(
-    (r) => r.status === "fulfilled"
+    (r) => r.status === "fulfilled",
   ).length;
   const failed = insertResults.filter((r) => r.status === "rejected").length;
   logger(
-    `[CRON] thirdPartyDeviceData insert: ${succeeded} succeeded, ${failed} failed`
+    `[CRON] thirdPartyDeviceData insert: ${succeeded} succeeded, ${failed} failed`,
   );
 });
 
-//  for running on every 5 minutes Inverters
-cron.schedule("*/5 * * * *", async () => {
+//  for running on every 45 seconds Inverters
+const lastPlantAlarmRunTimes = new Map<string, Date>(); // No need, just use a generic reference time if we want, or just literal 45 seconds.
+setInterval(async () => {
   logger(
-    "=======================[CRON] Checking Plant Alarms =======================\n"
+    "=======================[CRON] Checking Plant Alarms =======================\n",
   );
 
   //Get all Plants
@@ -170,13 +171,13 @@ cron.schedule("*/5 * * * *", async () => {
     Plants.map(async (plant: any) => {
       const alarmsOfPlant = await plantsAlertById(
         plant.AutoId,
-        plant.customer?.email
+        plant.customer?.email,
       );
 
       return alarmsOfPlant?.total_error_num > 0
         ? alarmsOfPlant.infoerror
         : null;
-    })
+    }),
   );
 
   alarms = alarms.filter(Boolean).flat();
@@ -194,13 +195,14 @@ cron.schedule("*/5 * * * *", async () => {
 
   // logger("alarmsOfPlant:", alarms);
 
-  // Check if alarm is within 5 minutes then trigger notification
+  // Check if alarm is within 45 seconds then trigger notification
+  // We use cycle start time to avoid missing alarms due to execution time
+  const cycleStartTime = new Date();
   for (const alarm of alarms) {
     const alarmTime = new Date(`${alarm.Time.replace(" ", "T")}`);
-    const now = new Date();
-    const diffSeconds = (now.getTime() - alarmTime.getTime()) / 1000;
-    // logger("diffSeconds:", diffSeconds, "\nAlarmTime", alarmTime, "\nNow", now);
-    if (diffSeconds >= 0 && diffSeconds <= 5 * 60) {
+    const diffSeconds = (cycleStartTime.getTime() - alarmTime.getTime()) / 1000;
+    // logger("diffSeconds:", diffSeconds, "\nAlarmTime", alarmTime, "\nNow", cycleStartTime);
+    if (diffSeconds >= 0 && diffSeconds <= 45) {
       logger("Triggering notification for alarm:", alarm);
 
       const user = await AuthRepo.findByEmail(alarm.MemberID); // Ensure MemberID is email
@@ -209,33 +211,33 @@ cron.schedule("*/5 * * * *", async () => {
         await NotificationServices.sendPushNotificationService(
           "Device Alarm Notification",
           "Your device has triggered an alarm. Please check for more details.",
-          user.id
+          user.id,
         );
       }
     }
   }
-});
+}, 45 * 1000);
 
-// Same For Battery Status
-cron.schedule("*/5 * * * *", async () => {
+// Same For Battery Status (every 45 seconds)
+setInterval(async () => {
   try {
     logger(
-      "=======================[CRON] Checking Battery Status =======================\n"
+      "=======================[CRON] Checking Battery Status =======================\n",
     );
-    
+
     // Get all batteries from our database
     const batteries = await prisma.device.findMany({
       where: { deviceType: "BATTERY" },
-      include: { 
+      include: {
         customer: true,
         plant: {
           include: {
-            installer: true
-          }
-        }
+            installer: true,
+          },
+        },
       },
     });
-    
+
     if (!batteries.length) {
       logger("No batteries found in the database.");
       return;
@@ -246,7 +248,9 @@ cron.schedule("*/5 * * * *", async () => {
       batteries.map(async (battery: any) => {
         try {
           if (!battery?.sn || !battery?.customer?.email) {
-            logger(`[CRON] Battery data incomplete, skipping. SN: ${battery?.sn}`);
+            logger(
+              `[CRON] Battery data incomplete, skipping. SN: ${battery?.sn}`,
+            );
             return null;
           }
 
@@ -254,16 +258,21 @@ cron.schedule("*/5 * * * *", async () => {
             battery.sn,
             new Date().toISOString().split("T")[0],
             1,
-            10
+            10,
           );
 
-          if (!batteryData || !batteryData.result || !batteryData.result.records || batteryData.result.records.length === 0) {
+          if (
+            !batteryData ||
+            !batteryData.result ||
+            !batteryData.result.records ||
+            batteryData.result.records.length === 0
+          ) {
             logger(`[CRON] No battery data received for SN: ${battery.sn}`);
             return null;
           }
 
           const record = batteryData.result.records[0];
-          
+
           // Determine status and check for faults
           let status = "UNKNOWN";
           let hasFault = false;
@@ -272,7 +281,7 @@ cron.schedule("*/5 * * * *", async () => {
           // Check if it's a Low Voltage Battery (has M_STATUS_1 field)
           if (record?.M_STATUS_1 !== undefined) {
             const mStatus = parseInt(record.M_STATUS_1) || 0;
-            
+
             // Check for faults first (FAULT_1 through FAULT_6)
             hasFault =
               (parseInt(record.FAULT_1) || 0) !== 0 ||
@@ -289,12 +298,12 @@ cron.schedule("*/5 * * * *", async () => {
                 mStatus === 1
                   ? "ONLINE"
                   : mStatus === 2
-                  ? "FAULT"
-                  : mStatus === 3
-                  ? "STANDBY"
-                  : mStatus === 4
-                  ? "OFFLINE"
-                  : "UNKNOWN";
+                    ? "FAULT"
+                    : mStatus === 3
+                      ? "STANDBY"
+                      : mStatus === 4
+                        ? "OFFLINE"
+                        : "UNKNOWN";
               hasFault = mStatus === 2;
             }
           }
@@ -323,17 +332,21 @@ cron.schedule("*/5 * * * *", async () => {
             sn: battery.sn,
           };
         } catch (error: any) {
-          logger(`[CRON] Error processing battery ${battery?.sn}:`, error?.message || error);
+          logger(
+            `[CRON] Error processing battery ${battery?.sn}:`,
+            error?.message || error,
+          );
           return null;
         }
-      })
+      }),
     );
 
-    // Filter successful results and check for faults within last 5 minutes
-    const now = new Date();
+    // Filter successful results and check for faults within last 45 seconds
+    const cycleStartTime = new Date();
     const faultBatteries = batteryStatusResults
-      .filter((result): result is PromiseFulfilledResult<any> => 
-        result.status === "fulfilled" && result.value !== null
+      .filter(
+        (result): result is PromiseFulfilledResult<any> =>
+          result.status === "fulfilled" && result.value !== null,
       )
       .map((result) => result.value)
       .filter((batteryStatus: any) => {
@@ -341,25 +354,31 @@ cron.schedule("*/5 * * * *", async () => {
           return false;
         }
 
-        // If faultTime is available, check if it's within last 5 minutes
+        // If faultTime is available, check if it's within last 45 seconds
         if (batteryStatus.faultTime) {
-          const diffSeconds = (now.getTime() - batteryStatus.faultTime.getTime()) / 1000;
-          return diffSeconds >= 0 && diffSeconds <= 5 * 60;
+          const diffSeconds =
+            (cycleStartTime.getTime() - batteryStatus.faultTime.getTime()) /
+            1000;
+          return diffSeconds >= 0 && diffSeconds <= 45;
         }
 
-        // If no timestamp, assume current fault (within 5 minutes)
+        // If no timestamp, assume current fault (within 45 seconds)
         return true;
       });
 
-    logger(`[CRON] Found ${faultBatteries.length} battery(ies) with faults in the last 5 minutes.`);
+    logger(
+      `[CRON] Found ${faultBatteries.length} battery(ies) with faults in the last 45 seconds.`,
+    );
 
     // Send notifications for each battery with fault
     for (const faultBattery of faultBatteries) {
       try {
         const { battery } = faultBattery;
-        
+
         if (!battery?.customer?.id) {
-          logger(`[CRON] No customer ID found for battery ${battery?.sn}, skipping notification.`);
+          logger(
+            `[CRON] No customer ID found for battery ${battery?.sn}, skipping notification.`,
+          );
           continue;
         }
 
@@ -367,22 +386,29 @@ cron.schedule("*/5 * * * *", async () => {
         await NotificationServices.sendPushNotificationService(
           "Battery Fault Alert",
           `Battery ${battery.sn} has detected a fault. Please check the device immediately.`,
-          battery.customer.id
+          battery.customer.id,
         );
 
-        logger(`[CRON] Notification sent to customer ${battery.customer.email} for battery ${battery.sn}`);
+        logger(
+          `[CRON] Notification sent to customer ${battery.customer.email} for battery ${battery.sn}`,
+        );
 
         // Optionally send notification to installer if available
         if (battery.plant?.installer?.id) {
           await NotificationServices.sendPushNotificationService(
             "Battery Fault Alert",
             `Battery ${battery.sn} at plant ${battery.plant?.name || "Unknown"} has detected a fault.`,
-            battery.plant.installer.id
+            battery.plant.installer.id,
           );
-          logger(`[CRON] Notification sent to installer ${battery.plant.installer.email} for battery ${battery.sn}`);
+          logger(
+            `[CRON] Notification sent to installer ${battery.plant.installer.email} for battery ${battery.sn}`,
+          );
         }
       } catch (error: any) {
-        logger(`[CRON] Error sending notification for battery ${faultBattery?.sn}:`, error?.message || error);
+        logger(
+          `[CRON] Error sending notification for battery ${faultBattery?.sn}:`,
+          error?.message || error,
+        );
       }
     }
 
@@ -390,4 +416,4 @@ cron.schedule("*/5 * * * *", async () => {
   } catch (error: any) {
     logger(`[CRON] Error in battery status check:`, error?.message || error);
   }
-});
+}, 45 * 1000);
