@@ -402,7 +402,7 @@ export const insertDatalogger = async (
   data.append("DataloggerID", DataloggerID);
   data.append("Sign", Sign);
 
-  console.log("hahaha zd", MemberID, GroupAutoID, DataloggerID, Sign);
+  console.log("hahaha zd", "MemberID"+MemberID, "GroupAutoID"+GroupAutoID, "DataloggerID"+DataloggerID, "Sign"+Sign);
   const config = {
     method: "post" as const,
     maxBodyLength: Infinity,
@@ -446,6 +446,114 @@ export const getDeviceBySN = async (
     method: "post" as const,
     maxBodyLength: Infinity,
     url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/getInverterDetail`,
+    headers: {
+      "Content-Type": "multipart/form-data",
+      ...data.getHeaders(),
+    },
+    data,
+  };
+
+  try {
+    const response: AxiosResponse<ApiResponse> = await axios.request(config);
+    return response.data;
+  } catch (error) {
+    console.error("Error fetching inverter detail:", error);
+    throw error;
+  }
+};
+
+export const getInverterDetailInfoBySN = async (
+  GoodsID: string,
+  MemberID: string,
+): Promise<ApiResponse> => {
+  const Sign = await getSign(
+    process.env.MONITOR_ACCOUNT_ID as string,
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
+  );
+  if (Sign.status === false) {
+    throw new Error(Sign?.message || "Sign is required");
+  }
+
+  const data = new FormData();
+  data.append("GoodsID", GoodsID);
+  data.append("MemberID", MemberID);
+  data.append("Sign", Sign);
+  const config = {
+    method: "post" as const,
+    maxBodyLength: Infinity,
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/inverterDetailInfo`,
+    headers: {
+      "Content-Type": "multipart/form-data",
+      ...data.getHeaders(),
+    },
+    data,
+  };
+
+  try {
+    const response: AxiosResponse<ApiResponse> = await axios.request(config);
+    return response.data;
+  } catch (error) {
+    console.error("Error fetching inverter detail:", error);
+    throw error;
+  }
+};
+
+export const getHybridInfoBySN = async (
+  GoodsID: string,
+  MemberID: string,
+): Promise<ApiResponse> => {
+  const Sign = await getSign(
+    process.env.MONITOR_ACCOUNT_ID as string,
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
+  );
+  if (Sign.status === false) {
+    throw new Error(Sign?.message || "Sign is required");
+  }
+
+  const data = new FormData();
+  data.append("GoodsID", GoodsID);
+  data.append("MemberID", MemberID);
+  data.append("Sign", Sign);
+  const config = {
+    method: "post" as const,
+    maxBodyLength: Infinity,
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/hybridInfo`,
+    headers: {
+      "Content-Type": "multipart/form-data",
+      ...data.getHeaders(),
+    },
+    data,
+  };
+
+  try {
+    const response: AxiosResponse<ApiResponse> = await axios.request(config);
+    return response.data;
+  } catch (error) {
+    console.error("Error fetching inverter detail:", error);
+    throw error;
+  }
+};
+
+export const getHybridDetailInfoBySN = async (
+  GoodsID: string,
+  MemberID: string,
+): Promise<ApiResponse> => {
+  const Sign = await getSign(
+    process.env.MONITOR_ACCOUNT_ID as string,
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
+  );
+  if (Sign.status === false) {
+    throw new Error(Sign?.message || "Sign is required");
+  }
+
+  const data = new FormData();
+  data.append("GoodsID", GoodsID);
+  data.append("MemberID", MemberID);
+  data.append("Sign", Sign);
+  const config = {
+    method: "post" as const,
+    maxBodyLength: Infinity,
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/hybridDetailInfo`,
     headers: {
       "Content-Type": "multipart/form-data",
       ...data.getHeaders(),
@@ -541,6 +649,45 @@ export const plantsAlertById = async (
   }
 };
 
+export const inverterAlertById = async (
+  GroupAutoID: string,
+  MemberID: string,
+): Promise<ApiResponse> => {
+  const Sign = await getSign(
+    process.env.MONITOR_ACCOUNT_ID as string,
+    process.env.MONITOR_ACCOUNT_PASSWORD as string,
+  );
+  if (Sign.status === false) {
+    throw new Error(Sign?.message || "Sign is required");
+  }
+
+  // logger("data \n", {GroupAutoID,MemberID,Sign});
+  const data = new FormData();
+  data.append("GroupAutoID", GroupAutoID);
+  data.append("MemberID", MemberID);
+  data.append("selectType", 2);
+  data.append("Sign", Sign);
+
+  const config = {
+    method: "post" as const,
+    maxBodyLength: Infinity,
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/getLogInfo`,
+    headers: {
+      "Content-Type": "multipart/form-data",
+      ...data.getHeaders(),
+    },
+    data,
+  };
+
+  try {
+    const response: AxiosResponse<ApiResponse> = await axios.request(config);
+    return response.data;
+  } catch (error) {
+    console.error("Error fetching log info:", error);
+    throw error;
+  }
+};
+
 // ✅ Config
 const BASE_URL = "https://eu.uzenergy-portal.com"; // or https://www.uzenergy-portal.com
 
@@ -553,14 +700,15 @@ export async function getBatteryDeviceData(
   const sign =
     "rGBk7HcF//MkjqLLwFR3Xn0hLloQaSeqxJVN6JJzqCpTcr4kI30lGcoZVVrTMPQ7fWo9WN68wBTXTc8W5LWlBYJ8hTT99HDMzM9HIqyBZQLVaY8ICpBATj99bR7nQ6eUDUMLv4UCbvB9D3LOWkamPve62yW2qvqCXSS1Ib7rTsaCAAkgXP+TtMpfoFufqCA+fp0xmRCxU9ksU61puMFZACpb7BQRlS7lnG+xARGJGIUwB9Eu59eNz1ZQQ1lsDfR6TJbXiaLUwZ8dEDZuSGzpmAmEvqwznEvclRB+1GR9BKhKmJhZhHDGZM+AzQaykmNffiEW8/HyT5+/wK/ZwzJKyA==";
 
-  console.log(
-    "here ================HERe9989",
-    sign,
-    date,
-    pageNo,
-    pageSize,
-    sn,
-  );
+  // console.log(
+  //   "here ================HERe9989",
+  //   sign,
+  //   date,
+  //   pageNo,
+  //   pageSize,
+  //   sn,
+  // );
+
   const headers = {
     "Content-Type": "application/json",
     "X-Uz-Sign": sign,
@@ -570,7 +718,7 @@ export async function getBatteryDeviceData(
 
   try {
     const response = await axios.get(url, { headers });
-    console.log("✅ Success:", response.data.result.records);
+    console.log("✅ BatteriesFromTP:", response.data.result.records);
     return response.data;
   } catch (error: any) {
     logger(
@@ -1898,6 +2046,7 @@ export const getHybridLine = async (
       },
       data,
     };
+  
     const response: AxiosResponse<ApiResponse> = await axios.request(config);
     return response.data;
   } catch (error: any) {

@@ -21,6 +21,7 @@ import {
 } from "../../utils/helpers";
 import { LogType, Role, User } from "@prisma/client";
 import PlantRepo from "../plant/plant.repo";
+import NotificationServices from "../notification/notification.services";
 
 dotenv.config();
 
@@ -167,6 +168,18 @@ class AuthServices {
         location: deviceInfo.location,
       },
     });
+
+    // Notify upstream hierarchy (installer/parent) quietly
+    if (user.role === "CUSTOMER" && user.parentId) {
+      // Intentionally not awaiting this to avoid slowing down the login response
+      NotificationServices.sendPushNotificationService(
+        "Customer Login Alert",
+        `Customer ${user.fullName || user.email} just logged into the system.`,
+        user.parentId,
+        "LOGIN"
+      ).catch(err => logger("Error sending hierarchy login notification:", err));
+    }
+
     return { accessToken, refreshToken, ...abstract };
   };
 

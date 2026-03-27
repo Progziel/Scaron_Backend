@@ -145,6 +145,8 @@ class PlantService {
     const monitorPlantsResponse = await getGroupList(monitorId, monitorSign);
     const plantList = monitorPlantsResponse?.AllGroupList || [];
 
+    // console.log("plantListFromTp: ", plantList);
+
     // 4️ Our DB Plants lists
     let plants = await PlantRepo.getAllPlants(
       userId,
@@ -319,9 +321,10 @@ class PlantService {
       // Get the database record for this inverter to access customer and plant info
       const dbInverter = inverterMap.get(device?.GoodsID || "");
 
-      console.log("dbInverter===================CAPACITY", dbInverter);
+      // console.log("dbInverter===================CAPACITY", dbInverter);
       // Calculate capacity properly - if third-party capacity is 0, try to get from model or set reasonable default
-      const capacity = dbInverter?.plant?.capacity || 0;
+      // const capacity = dbInverter?.plant?.capacity || 0;
+      const capacity = 0;
 
       return {
         currentPower: device?.CurrPac || 0,
@@ -359,13 +362,14 @@ class PlantService {
     plantId: string[],
   ) => {
     const BatteryList: any = await PlantRepo.BatteriesOfPlant(email, plantId);
+    console.log("BatteryListFromDb", BatteryList);
 
     const deviceList = await Promise.all(
       BatteryList.map(async (item: any) => {
         const sn = item.sn;
         const date = new Date().toISOString().split("T")[0];
         console.log(
-          "before getting eacg battery info============================",
+          "before getting each battery info============================",
         );
         const deviceData = await getBatteryDeviceData(sn, date);
         return { ...deviceData, sn, ...item };

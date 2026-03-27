@@ -11,7 +11,7 @@ class NotificationRepo {
   public static async getNotificationListRepo(
     page: number,
     pageSize: number,
-    userIds: string[]
+    userIds: string[],
   ) {
     // Sanitize input
     const validPage = Math.max(page, 1);
@@ -87,7 +87,7 @@ class NotificationRepo {
       allowDeviceAlerts: boolean;
       allowFirmwareAlerts: boolean;
       allowLoginAlerts: boolean;
-    }
+    },
   ) {
     const updatedPreferences = await prisma.user.update({
       where: { id: userId },
@@ -96,7 +96,7 @@ class NotificationRepo {
         allowDeviceAlerts: true,
         allowFirmwareAlerts: true,
         allowLoginAlerts: true,
-      }
+      },
     });
     return updatedPreferences;
   }

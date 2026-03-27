@@ -5,6 +5,7 @@ import {
   getEndUserSummaryInfo,
   logger,
   plantsAlertById,
+  inverterAlertById,
   prisma,
 } from "../imports";
 import NotificationServices from "../modules/notification/notification.services";
@@ -150,71 +151,101 @@ cron.schedule("0 0 * * *", async () => {
   );
 });
 
-//  for running on every 45 seconds Inverters
-const lastPlantAlarmRunTimes = new Map<string, Date>(); // No need, just use a generic reference time if we want, or just literal 45 seconds.
+// Periodically check Inverter Alarms (every 45s)
 setInterval(async () => {
   logger(
-    "=======================[CRON] Checking Plant Alarms =======================\n",
+    "=======================[CRON] Checking Plant/Inverter Alarms =======================\n",
   );
 
-  //Get all Plants
   const Plants = await prisma.plant.findMany({
     include: { customer: true, installer: true },
   });
 
   if (!Plants.length) {
-    logger("No plants found in the database.");
+    logger("[CRON] No plants found in the database. Skipping alarm check.");
     return;
   }
-  // Get all Plants Alarms from third party
+
+  logger(`[CRON] Analyzing ${Plants.length} plants for third-party alerts...`);
+
   let alarms = await Promise.all(
     Plants.map(async (plant: any) => {
-      const alarmsOfPlant = await plantsAlertById(
-        plant.AutoId,
-        plant.customer?.email,
-      );
+      const plantEmail = plant.customer?.email;
+      const [alarmsOfPlant, alarmsOfInverter] = await Promise.all([
+        plantsAlertById(plant.AutoId, plantEmail),
+        inverterAlertById(plant.AutoId, plantEmail),
+      ]);
 
-      return alarmsOfPlant?.total_error_num > 0
-        ? alarmsOfPlant.infoerror
-        : null;
+      let combinedAlarms: any[] = [];
+      if (alarmsOfPlant?.total_error_num > 0 && Array.isArray(alarmsOfPlant.infoerror)) {
+        combinedAlarms = combinedAlarms.concat(alarmsOfPlant.infoerror);
+      }
+      if (alarmsOfInverter?.total_error_num > 0 && Array.isArray(alarmsOfInverter.infoerror)) {
+        combinedAlarms = combinedAlarms.concat(alarmsOfInverter.infoerror);
+      }
+
+      return combinedAlarms.length > 0 ? combinedAlarms : null;
     }),
   );
 
-  alarms = alarms.filter(Boolean).flat();
+  let flattenedAlarms: any[] = alarms.filter(Boolean).flat();
 
-  // TEST ONLY — REMOVE LATER
-  alarms.push({
-    ModelName: "SE 10KHB-210-T2",
-    GoodsName: "SE 10KHB-210-T2 2342-23820000PH",
-    MemberID: "customer@gmail.com",
-    GoodsID: "2342-23820000PH",
-    Time: "2025-11-05 01:00:23",
-    ErrorCode: "50",
-    status: "0",
-  });
+  if (flattenedAlarms.length > 0) {
+    logger(`[CRON] Total of ${flattenedAlarms.length} active alarms across all plants evaluating for notification criteria.`);
+  }
 
-  // logger("alarmsOfPlant:", alarms);
-
-  // Check if alarm is within 45 seconds then trigger notification
-  // We use cycle start time to avoid missing alarms due to execution time
   const cycleStartTime = new Date();
-  for (const alarm of alarms) {
+  let triggeredCount = 0;
+
+  for (const alarm of flattenedAlarms) {
     const alarmTime = new Date(`${alarm.Time.replace(" ", "T")}`);
     const diffSeconds = (cycleStartTime.getTime() - alarmTime.getTime()) / 1000;
-    // logger("diffSeconds:", diffSeconds, "\nAlarmTime", alarmTime, "\nNow", cycleStartTime);
-    if (diffSeconds >= 0 && diffSeconds <= 45) {
-      logger("Triggering notification for alarm:", alarm);
 
-      const user = await AuthRepo.findByEmail(alarm.MemberID); // Ensure MemberID is email
+    // Trigger notification if the alarm occurred within the last 45 seconds
+    if (diffSeconds >= 0 && diffSeconds <= 45) {
+      logger(
+        `[CRON] Triggering Notification: Device ${alarm.GoodsID} mapped to Error ${alarm.ErrorCode} at ${alarm.Time}`,
+      );
+
+      const user = await AuthRepo.findByEmail(alarm.MemberID);
+
+      // We need the plant to notify the installer. Find the plant based on GoodsID (SN) or AutoId.
+      let plant = null;
+      if (alarm.GoodsID) {
+        const device = await prisma.device.findUnique({
+          where: { sn: alarm.GoodsID },
+          include: { plant: { include: { installer: true } } }
+        });
+        plant = device?.plant;
+      }
 
       if (user) {
         await NotificationServices.sendPushNotificationService(
-          "Device Alarm Notification",
-          "Your device has triggered an alarm. Please check for more details.",
+          `Device Alarm - ${alarm.ModelName || "Unknown"}`,
+          `Device ${alarm.GoodsName || alarm.GoodsID || "Unknown"} returned Error Code ${alarm.ErrorCode || alarm.status}. Please check device.`,
           user.id,
+          "DEVICE"
         );
+        triggeredCount++;
+      }
+
+      // Notify installer if available
+      if (plant?.installer?.id) {
+        await NotificationServices.sendPushNotificationService(
+          `Device Alarm - ${alarm.ModelName || "Unknown"}`,
+          `Device ${alarm.GoodsName || alarm.GoodsID || "Unknown"} at plant ${plant.name} returned Error Code ${alarm.ErrorCode || alarm.status}.`,
+          plant.installer.id,
+          "DEVICE"
+        );
+        triggeredCount++;
       }
     }
+  }
+
+  if (triggeredCount > 0) {
+    logger(`[CRON] Cycle completed. Dispatched ${triggeredCount} push notification(s) for fresh alarms.`);
+  } else {
+    logger(`[CRON] Cycle completed. No fresh alarms within the 45s window.`);
   }
 }, 45 * 1000);
 
@@ -387,6 +418,7 @@ setInterval(async () => {
           "Battery Fault Alert",
           `Battery ${battery.sn} has detected a fault. Please check the device immediately.`,
           battery.customer.id,
+          "DEVICE"
         );
 
         logger(
@@ -399,6 +431,7 @@ setInterval(async () => {
             "Battery Fault Alert",
             `Battery ${battery.sn} at plant ${battery.plant?.name || "Unknown"} has detected a fault.`,
             battery.plant.installer.id,
+            "DEVICE"
           );
           logger(
             `[CRON] Notification sent to installer ${battery.plant.installer.email} for battery ${battery.sn}`,

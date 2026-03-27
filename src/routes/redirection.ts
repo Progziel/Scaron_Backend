@@ -49,12 +49,14 @@ router.post(
   "/redirection/getHybridLine",
   async (req: Request, res: Response): Promise<any> => {
     try {
+      
       const response = await getHybridLine(
         req.body.GoodsID,
         process.env.MONITOR_ACCOUNT_ID as string,
         req.body.Type,
         req.body.date,
       );
+
       return res.status(200).json(response);
     } catch (error: any) {
       console.error("Error fetching Hybrid Line:", error);

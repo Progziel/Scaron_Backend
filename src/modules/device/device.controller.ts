@@ -95,6 +95,7 @@ class DeviceController {
       } = req.query;
       if (!userId)
         return next(HttpError.missingParameters("User Id is required! "));
+      
       const device: any = await DeviceServices.getAllDeviceListService(
         userId as string,
         deviceType as DeviceType | "All",
@@ -103,6 +104,7 @@ class DeviceController {
         Number(pageSize),
         search as string,
       );
+
       if (device) {
         return sendResponse(res, 200, "Device List", device, "success");
       }
@@ -165,10 +167,12 @@ class DeviceController {
       const { sn } = req.query;
       if (!sn)
         return next(HttpError.missingParameters("Serial Number is required! "));
+
       const device: any = await DeviceServices.getFlowDiagramService(
         user,
         sn as string,
       );
+
       let type = device.deviceType;
       delete device.deviceType;
 
@@ -183,6 +187,9 @@ class DeviceController {
             deviceType: key,
           })),
         };
+
+        console.log("Flow Diagram data", data);
+
         return sendResponse(res, 200, "Flow Diagram data", data, "success");
       }
       return sendResponse(res, 200, "Flow Diagram data", [], "success");

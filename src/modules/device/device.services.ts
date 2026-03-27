@@ -16,6 +16,10 @@ import {
   deleteDatalogger,
   insertDatalogger,
   deleteInverterInfo,
+  getInverterDetailInfoBySN,
+  getHybridInfoBySN,
+  getHybridDetailInfoBySN,
+  sum,
 } from "../../imports";
 import DeviceRepo from "./device.repo";
 import PlantRepo from "../plant/plant.repo";
@@ -49,10 +53,6 @@ class DeviceService {
     const device = await DeviceRepo.checkDeviceRepo(sn);
     if (device) throw new HttpError("Device already exists", "conflict", 409);
 
-    // bind device to plant on cloud platform
-    // const bind: any =
-    //   deviceType !== "BATTERY" &&
-    //   (await insertInverterInfo(plant.customer.email, plant.AutoId || "", sn));
     if (deviceType != "BATTERY") {
       const memberID = process.env.MONITOR_ACCOUNT_ID as string;
 
@@ -95,6 +95,22 @@ class DeviceService {
           );
         }
       }
+
+      // Step 3: Bind the Datalogger -- NEED TO DISSCUSS TO RESOLVE
+      // const dataloggerId = dsn || sn;
+      // const dataloggerBind = await insertDatalogger(
+      //   memberID,
+      //   plant.AutoId || "",
+      //   dataloggerId
+      // );
+
+      // if (dataloggerBind && dataloggerBind.status === false) {
+      //   throw new HttpError(
+      //     `Failed to add datalogger to Power Station (Plant). ${dataloggerBind.message || ""}`,
+      //     "external-api-error",
+      //     500,
+      //   );
+      // }
     }
 
     const newDevice = await DeviceRepo.addDeviceRepo(
@@ -118,65 +134,7 @@ class DeviceService {
       description: `Device SN: ${sn} added to Plant: ${plant.name} by ${user.email}`,
     });
 
-    // const deviceDetails = await getDeviceBySN(sn, plant.customer.email);
-    // logger("bind", bind, plant.customer.email, plant.AutoId || "", sn);
-    // if (bind.status || deviceType === "BATTERY") {
-    //   if (deviceType !== "BATTERY") {
-    //     try {
-    //       const dataloggerId = dsn || sn;
-    //       const dataloggerBind = await insertDatalogger(
-    //         plant.customer.email,
-    //         plant.AutoId || "",
-    //         dataloggerId
-    //       );
-    //       if (dataloggerBind && dataloggerBind.status === false) {
-    //         throw new Error("External API returned status: false");
-    //       }
-    //     } catch (error: any) {
-    //       logger("Error adding datalogger to external system:", error);
-    //       throw new HttpError(
-    //         `Failed to add datalogger to Power Station: ${error.message}`,
-    //         "external-api-error",
-    //         500
-    //       );
-    //     }
-    //   }
-
-    //   const customerId = plant.customerId;
-    //   const add = await DeviceRepo.addDeviceRepo(
-    //     deviceType,
-    //     sn,
-    //     plantId,
-    //     customerId,
-    //     dsn
-    //   );
-
-    //   await createLogs({
-    //     userId: user.id,
-    //     action: "Add New Device",
-    //     logType: LogType.DEVICE,
-    //     logData: {
-    //       deviceType: deviceType,
-    //       sn: sn,
-    //       plantId: plantId,
-    //       customerId: customerId,
-    //     },
-    //     description:
-    //       "Device SN: " +
-    //       sn +
-    //       " added to Plant: " +
-    //       plant.name +
-    //       " by " +
-    //       user.email,
-    //   });
-    //   return {
-    //     ...add,
-    //     customerEmail: plant.customer.email,
-    //     // GoodsID: deviceDetails.GoodsID,
-    //   };
-    // }
-
-    // return null;
+    // The endpoint acts intelligently to register both components depending on deviceType directly up above!
     return {
       ...newDevice,
       customerEmail: plant.customer.email,
@@ -297,7 +255,6 @@ class DeviceService {
     if (deviceType === "BATTERY") {
       // Fetch only BATTERY devices
       flatDevicesList = await this.fetchBatteryDevices(userIdsList);
-
       ForCount = flatDevicesList;
     } else if (deviceType === "INVERTER") {
       // Fetch only INVERTER devices
@@ -401,7 +358,24 @@ class DeviceService {
         batteryData.find((b: any) => b.GoodsID === device.sn) || {};
     } else {
       // Inverter Logic Here
-      deviceDetails = await getDeviceBySN(device.sn, process.env.MONITOR_ACCOUNT_ID as string);
+      const [deviceData, detail, hybridInfo, hybridDetailInfo] =
+        await Promise.all([
+          getDeviceBySN(device.sn, process.env.MONITOR_ACCOUNT_ID as string),
+          getInverterDetailInfoBySN(
+            device.sn,
+            process.env.MONITOR_ACCOUNT_ID as string,
+          ),
+          getHybridInfoBySN(
+            device.sn,
+            process.env.MONITOR_ACCOUNT_ID as string,
+          ),
+          getHybridDetailInfoBySN(
+            device.sn,
+            process.env.MONITOR_ACCOUNT_ID as string,
+          ),
+        ]);
+
+      deviceDetails = { ...deviceData, detail, hybridInfo, hybridDetailInfo };
     }
 
     return deviceDetailFilter({ ...device, ...deviceDetails });
@@ -457,7 +431,7 @@ class DeviceService {
       process.env.MONITOR_ACCOUNT_ID as string,
     );
 
-    // logger("deviceDetails", deviceDetails);
+    logger("deviceDetailsFromTP", deviceDetails);
 
     // Check if Generator Port is enabled (Register 0x2122 / 8482)
     // Read register 2122 to check if generator is enabled
@@ -488,18 +462,65 @@ class DeviceService {
       isGeneratorEnabled = false;
     }
 
+    const batteryPower =
+      parseFloat(deviceDetails?.fromPbat || 0) -
+      parseFloat(deviceDetails?.toPbat || 0);
+
     // Build energy flow object
+    // const energyFlow: any = {
+    //   // Solar (sum of all MPPT inputs)
+    //   PV: sum(deviceDetails?.ACDCInfo?.Pdc),
+
+    //   // Grid (sum of both phases)
+    //   Grid: sum(deviceDetails?.gridCurrpac),
+
+    //   // Battery (discharge - charge)
+    //   Battery:
+    //     parseFloat(deviceDetails?.fromPbat || 0) -
+    //     parseFloat(deviceDetails?.toPbat || 0) +
+    //     " - SOC: " +
+    //     parseFloat(deviceDetails?.SOC || 0) +
+    //     "%",
+
+    //   // Load (total consumption across phases)
+    //   LoadConsumed: sum(deviceDetails?.loadCurrpac),
+
+    //   // Optional but useful
+    //   // SOC: parseFloat(deviceDetails?.SOC || 0),
+
+    //   deviceType: device?.deviceType,
+    // };
+
     const energyFlow: any = {
-      PV: parseFloat(deviceDetails?.ACDCInfo?.Pdc[0] || 0), // First value of Pdc for Solar input power
-      Grid: parseFloat(deviceDetails?.gridCurrpac[1] || 0), // Grid power (currpac array)
-      Battery: parseFloat(deviceDetails?.fromPbat || 0), // Power discharging from the battery
-      LoadConsumed: parseFloat(deviceDetails?.loadCurrpac[1] || 0), // Load power consumption (currpac array)
+      nodes: {
+        PV: sum(deviceDetails?.ACDCInfo?.Pdc),
+
+        Grid: sum(deviceDetails?.gridCurrpac),
+
+        Battery: Math.abs(batteryPower),
+
+        Load: sum(deviceDetails?.loadCurrpac),
+
+        // Generator: sum(deviceDetails?.genCurrpac),
+
+        EPS: sum(deviceDetails?.epsCurrpac),
+
+        Inverter: sum(deviceDetails?.ACDCInfo?.Pac),
+      },
+
+      meta: {
+        batteryDirection: batteryPower > 0 ? "discharge" : "charge",
+        gridDirection:
+          sum(deviceDetails?.gridCurrpac) > 0 ? "import" : "export",
+        SOC: parseFloat(deviceDetails?.SOC || 0),
+      },
+
       deviceType: device?.deviceType,
     };
 
-    // Only include Generator if it's enabled (register 2122 = 1)
+    // Generator (only if enabled)
     if (isGeneratorEnabled) {
-      energyFlow.Generator = parseFloat(deviceDetails?.genCurrpac[1] || 0);
+      energyFlow.nodes.Generator = sum(deviceDetails?.genCurrpac);
     }
 
     // Return filtered and mapped data
