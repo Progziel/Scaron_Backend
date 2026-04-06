@@ -588,39 +588,39 @@ class DeviceService {
 
     // console.log("memberId", memberID);
     // console.log("groupAutoID", groupAutoID);
-
-    if (memberID && sn) {
-      try {
-        const result = await deleteInverterInfo(memberID, sn);
-        if (result && result.status === false) {
-          throw new Error(`External API returned status: ${result.status}`);
+    if (checkDevice.deviceType !== "BATTERY") {
+      if (memberID && sn) {
+        try {
+          const result = await deleteInverterInfo(memberID, sn);
+          if (result && result.status === false) {
+            throw new Error(`External API returned status: ${result.status}`);
+          }
+          logger("Datalogger deleted from external system", result);
+        } catch (error: any) {
+          logger("Error deleting datalogger from external system:", error);
+          throw new HttpError(
+            `Failed to delete device from Power Station: ${error.message}`,
+            "external-api-error",
+            500,
+          );
         }
-        logger("Datalogger deleted from external system", result);
-      } catch (error: any) {
-        logger("Error deleting datalogger from external system:", error);
-        throw new HttpError(
-          `Failed to delete device from Power Station: ${error.message}`,
-          "external-api-error",
-          500,
-        );
-      }
-    } else {
-      try {
-        const result = await deleteInverterInfo(memberID, sn);
-        if (result && result.status === false) {
-          throw new Error(`External API returned status: ${result.status}`);
+      } else {
+        try {
+          const result = await deleteInverterInfo(memberID, sn);
+          if (result && result.status === false) {
+            throw new Error(`External API returned status: ${result.status}`);
+          }
+          logger("Datalogger deleted from external system", result);
+        } catch (error: any) {
+          logger("Error deleting datalogger from external system:", error);
+          throw new HttpError(
+            `Failed to delete device from Power Station: ${error.message}`,
+            "external-api-error",
+            500,
+          );
         }
-        logger("Datalogger deleted from external system", result);
-      } catch (error: any) {
-        logger("Error deleting datalogger from external system:", error);
-        throw new HttpError(
-          `Failed to delete device from Power Station: ${error.message}`,
-          "external-api-error",
-          500,
-        );
       }
     }
-
     const device = await DeviceRepo.deleteDeviceRepo(userId, sn);
 
     // Log device deletion
@@ -1221,7 +1221,7 @@ class DeviceService {
   public static getBatteryHistoricalGraphService = async (
     sn: string,
     period: string, // "monthly" or "yearly"
-    dateStr: string // "YYYY-MM" or "YYYY"
+    dateStr: string, // "YYYY-MM" or "YYYY"
   ) => {
     const device = await DeviceRepo.getDeviceByIdRepo(sn);
     if (!device) throw new HttpError("Device not found", "not found", 404);
@@ -1237,9 +1237,9 @@ class DeviceService {
       const records = await prisma.batteryDailyData.findMany({
         where: {
           sn: sn,
-          date: { gte: startDate, lte: endDate }
+          date: { gte: startDate, lte: endDate },
         },
-        orderBy: { date: "asc" }
+        orderBy: { date: "asc" },
       });
 
       // Group by day to ensure all days of month exist
@@ -1247,7 +1247,9 @@ class DeviceService {
       let result = [];
       for (let day = 1; day <= daysInMonth; day++) {
         const dayStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
-        const record = records.find(r => r.date.toISOString().startsWith(dayStr));
+        const record = records.find((r) =>
+          r.date.toISOString().startsWith(dayStr),
+        );
         result.push({
           date: dayStr,
           charge: record?.chargeEnergy || 0,
@@ -1255,7 +1257,7 @@ class DeviceService {
           soc: record?.avgSoc || 0,
           current: record?.current || 0,
           voltage: record?.voltage || 0,
-          power: record?.power || 0
+          power: record?.power || 0,
         });
       }
       return result;
@@ -1268,21 +1270,41 @@ class DeviceService {
       const records = await prisma.batteryDailyData.findMany({
         where: {
           sn: sn,
-          date: { gte: startDate, lte: endDate }
-        }
+          date: { gte: startDate, lte: endDate },
+        },
       });
 
       let result = [];
       for (let month = 1; month <= 12; month++) {
         const monthStr = `${year}-${String(month).padStart(2, "0")}`;
-        const monthRecords = records.filter(r => r.date.getUTCMonth() === month - 1);
-        
-        const sumCharge = monthRecords.reduce((sum: number, r: any) => sum + r.chargeEnergy, 0);
-        const sumDischarge = monthRecords.reduce((sum: number, r: any) => sum + r.dischargeEnergy, 0);
-        const avgSoc = monthRecords.length ? monthRecords.reduce((sum: number, r: any) => sum + r.avgSoc, 0) / monthRecords.length : 0;
-        const avgCurrent = monthRecords.length ? monthRecords.reduce((sum: number, r: any) => sum + r.current, 0) / monthRecords.length : 0;
-        const avgVoltage = monthRecords.length ? monthRecords.reduce((sum: number, r: any) => sum + r.voltage, 0) / monthRecords.length : 0;
-        const avgPower = monthRecords.length ? monthRecords.reduce((sum: number, r: any) => sum + r.power, 0) / monthRecords.length : 0;
+        const monthRecords = records.filter(
+          (r) => r.date.getUTCMonth() === month - 1,
+        );
+
+        const sumCharge = monthRecords.reduce(
+          (sum: number, r: any) => sum + r.chargeEnergy,
+          0,
+        );
+        const sumDischarge = monthRecords.reduce(
+          (sum: number, r: any) => sum + r.dischargeEnergy,
+          0,
+        );
+        const avgSoc = monthRecords.length
+          ? monthRecords.reduce((sum: number, r: any) => sum + r.avgSoc, 0) /
+            monthRecords.length
+          : 0;
+        const avgCurrent = monthRecords.length
+          ? monthRecords.reduce((sum: number, r: any) => sum + r.current, 0) /
+            monthRecords.length
+          : 0;
+        const avgVoltage = monthRecords.length
+          ? monthRecords.reduce((sum: number, r: any) => sum + r.voltage, 0) /
+            monthRecords.length
+          : 0;
+        const avgPower = monthRecords.length
+          ? monthRecords.reduce((sum: number, r: any) => sum + r.power, 0) /
+            monthRecords.length
+          : 0;
 
         result.push({
           month: monthStr,
@@ -1291,13 +1313,17 @@ class DeviceService {
           avgSoc: parseFloat(avgSoc.toFixed(2)),
           avgCurrent: parseFloat(avgCurrent.toFixed(2)),
           avgVoltage: parseFloat(avgVoltage.toFixed(2)),
-          avgPower: parseFloat(avgPower.toFixed(2))
+          avgPower: parseFloat(avgPower.toFixed(2)),
         });
       }
       return result;
     }
 
-    throw new HttpError("Invalid period. Must be 'monthly' or 'yearly'", "bad request", 400);
+    throw new HttpError(
+      "Invalid period. Must be 'monthly' or 'yearly'",
+      "bad request",
+      400,
+    );
   };
 
   // get raw battery details
@@ -1307,11 +1333,16 @@ class DeviceService {
 
     const { getBatteryDeviceData } = await import("../../helpers/thirdParty");
     const todayDate = new Date().toISOString().split("T")[0];
-    
+
     // Fetch with page size 1 to get the most recent valid record
     const batteryData = await getBatteryDeviceData(sn, todayDate, 1, 1);
-    
-    if (!batteryData || !batteryData.result || !batteryData.result.records || batteryData.result.records.length === 0) {
+
+    if (
+      !batteryData ||
+      !batteryData.result ||
+      !batteryData.result.records ||
+      batteryData.result.records.length === 0
+    ) {
       return null;
     }
 
