@@ -379,7 +379,11 @@ class PlantService {
     const filtered = deviceList
       // .filter((device: any) => device && device.result && device.result.records && device.result.records.length > 0)
       .map((device: any) => {
-        const record = device?.result?.records[0];
+        const records = device?.result?.records;
+        const record =
+          records && records.length > 0
+            ? records[records.length - 1]
+            : undefined;
 
         // Determine status based on battery type (Low Voltage or High Voltage)
         let status = "OFFLINE"; // Default to OFFLINE if no records found for today
@@ -482,6 +486,38 @@ class PlantService {
         // Extract SOC - Low Voltage uses SOC_1, High Voltage uses soc
         const soc = parseFloat(record?.SOC_1 || record?.soc || "0") || 0;
 
+        // --- Advanced Metrics ---
+        // State of Health & Cycles
+        const soh = parseFloat(record?.SOH_1 || "0") || 0;
+        const cycles = parseInt(record?.CYCLE_1 || "0") || 0;
+
+        // Firmware and Alarms
+        const highestAlarmLevel =
+          parseInt(record?.highestAlarmLevel || "0") || 0;
+        const version = record?.version || "";
+        const mStatus =
+          record?.M_STATUS_1 !== undefined
+            ? parseInt(record?.M_STATUS_1)
+            : null;
+        const faultStatus =
+          record?.faultStatus !== undefined
+            ? parseInt(record?.faultStatus)
+            : null;
+
+        // Extract Cell Voltages (V_1 to V_16)
+        const cellVoltages: number[] = [];
+        for (let i = 1; i <= 16; i++) {
+          const v = record?.[`V_${i}`];
+          if (v !== undefined) cellVoltages.push(parseFloat(v));
+        }
+
+        // Extract Temperatures (TEMP_1 to TEMP_6)
+        const temperatures: number[] = [];
+        for (let i = 1; i <= 6; i++) {
+          const t = record?.[`TEMP_${i}`];
+          if (t !== undefined) temperatures.push(parseFloat(t));
+        }
+
         return {
           currentPower,
           AutoID: device?.sn || "",
@@ -500,6 +536,15 @@ class PlantService {
           customerName: device?.customer?.fullName || "",
           address: device?.plant?.address || "",
           soc,
+          // Advanced metrics appended here
+          soh,
+          cycles,
+          highestAlarmLevel,
+          version,
+          mStatus,
+          faultStatus,
+          cellVoltages,
+          temperatures,
         };
       });
 

@@ -151,6 +151,105 @@ cron.schedule("0 0 * * *", async () => {
   );
 });
 
+// For pulling data from third party for Batteries running every day right before midnight
+cron.schedule("01 23 * * *", async () => {
+  logger("=======================[CRON] Pulling battery data for daily logging =======================\n");
+  try {
+    const batteries = await prisma.device.findMany({
+      where: { deviceType: "BATTERY" },
+      include: { customer: true }
+    });
+    
+    if (!batteries.length) {
+      logger("[CRON] No batteries found for logging.");
+      return;
+    }
+
+    const todayDate = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
+    const insertResults = await Promise.allSettled(
+      batteries.map(async (battery: any) => {
+        try {
+          if (!battery?.sn || !battery?.customer?.email) return;
+
+          const batteryData = await getBatteryDeviceData(battery.sn, todayDate, 1, 10);
+          
+          if (!batteryData || !batteryData.result || !batteryData.result.records || batteryData.result.records.length === 0) {
+            return;
+          }
+
+          const record = batteryData.result.records[0]; // Most recent record
+
+          // Parse normalized metrics depending on Low or High voltage structure
+          const isHighVoltage = record?.faultStatus !== undefined;
+          
+          const chargeEnergy = isHighVoltage 
+            ? parseFloat(record?.batteryChg || "0") 
+            : parseFloat(record?.CH_TODAY || record?.ch_TODAY || "0");
+            
+          const dischargeEnergy = isHighVoltage 
+            ? parseFloat(record?.batteryDischg || "0") 
+            : parseFloat(record?.DH_TODAY || record?.dh_TODAY || "0");
+            
+          const avgSoc = isHighVoltage 
+            ? parseFloat(record?.soc || "0") 
+            : parseFloat(record?.SOC_1 || record?.soc_1 || "0");
+
+          const current = isHighVoltage
+            ? parseFloat(record?.current || "0")
+            : parseFloat(record?.A_1 || record?.a_1 || "0") || parseFloat(record?.M_A_TOTAL_1 || "0");
+
+          const voltage = isHighVoltage
+            ? parseFloat(record?.voltage || "0")
+            : parseFloat(record?.V_TOTAL_1 || "0") || parseFloat(record?.M_V_TOTAL_1 || "0");
+
+          const power = isHighVoltage
+            ? parseFloat(record?.power || "0")
+            : parseFloat(record?.POWER_1 || record?.power_1 || "0") || parseFloat(record?.M_POWER_1 || "0");
+
+          // We use upsert so we only ever have 1 record per sn/date combination securely stored
+          await prisma.batteryDailyData.upsert({
+            where: {
+              sn_date: {
+                sn: battery.sn,
+                date: new Date(todayDate)
+              }
+            },
+            update: {
+              chargeEnergy,
+              dischargeEnergy,
+              avgSoc,
+              current,
+              voltage,
+              power,
+              rawData: record
+            },
+            create: {
+              sn: battery.sn,
+              date: new Date(todayDate),
+              chargeEnergy,
+              dischargeEnergy,
+              avgSoc,
+              current,
+              voltage,
+              power,
+              rawData: record
+            }
+          });
+        } catch (err: any) {
+             logger("[CRON] Daily battery upsert error:", err?.message || err);
+        }
+      })
+    );
+
+    const succeeded = insertResults.filter((r) => r.status === "fulfilled").length;
+    const failed = insertResults.filter((r) => r.status === "rejected").length;
+    logger(`[CRON] BatteryDailyData insert/update: ${succeeded} succeeded, ${failed} failed`);
+  } catch(err: any) {
+    logger("[CRON] outer loop Error:", err);
+  }
+});
+
+
 // Periodically check Inverter Alarms (every 45s)
 setInterval(async () => {
   logger(

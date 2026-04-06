@@ -53,7 +53,18 @@ class DeviceService {
     const device = await DeviceRepo.checkDeviceRepo(sn);
     if (device) throw new HttpError("Device already exists", "conflict", 409);
 
-    if (deviceType != "BATTERY") {
+    if (deviceType === "BATTERY") {
+      const date = new Date().toISOString().split("T")[0];
+      const batteryResponse = await getBatteryDeviceData(sn, date);
+
+      if (!batteryResponse || batteryResponse.code === -4001) {
+        throw new HttpError(
+          "Battery Serial Number not found on UZ Portal. Please ensure your WiFi stick is correctly configured and registered in the UZ Energy App/Portal first.",
+          "not-found",
+          404,
+        );
+      }
+    } else {
       const memberID = process.env.MONITOR_ACCOUNT_ID as string;
 
       // Step 1: Try to add/bind the inverter to the plant directly
@@ -355,7 +366,7 @@ class DeviceService {
         [device.plant.AutoId],
       );
       deviceDetails =
-        batteryData.find((b: any) => b.GoodsID === device.sn) || {};
+        batteryData.find((b: any) => b.AutoID === device.sn) || {};
     } else {
       // Inverter Logic Here
       const [deviceData, detail, hybridInfo, hybridDetailInfo] =
@@ -393,35 +404,44 @@ class DeviceService {
       );
       logger("batteryData", batteryData);
 
-      // Extract the first record from the response
-      const record = batteryData?.result?.records?.[0];
+      // Extract the most recent record from the response array (last item)
+      const records = batteryData?.result?.records;
+      const record =
+        records && records.length > 0 ? records[records.length - 1] : undefined;
 
       // Map battery data based on whether it's Low Voltage or High Voltage battery
       const batteryPower =
         record?.power !== undefined
           ? parseFloat(record.power) || 0 // High Voltage Battery
-          : parseFloat(record?.POWER_1 || 0); // Low Voltage Battery
+          : parseFloat(record?.POWER_1 || record?.power_1 || 0); // Low Voltage Battery
 
       const dischargeEnergy =
         record?.batteryDischg !== undefined
-          ? parseFloat(record.batteryDischg) || 0 // High Voltage Battery (cumulative)
-          : parseFloat(record?.DH_TODAY || 0); // Low Voltage Battery (today)
+          ? parseFloat(record.batteryDischg) || 0
+          : parseFloat(record?.DH_TODAY || record?.dh_TODAY || 0);
 
       const chargeEnergy =
         record?.batteryChg !== undefined
-          ? parseFloat(record.batteryChg) || 0 // High Voltage Battery (cumulative)
-          : parseFloat(record?.CH_TODAY || 0); // Low Voltage Battery (today)
+          ? parseFloat(record.batteryChg) || 0
+          : parseFloat(record?.CH_TODAY || record?.ch_TODAY || 0);
 
       const soc =
         record?.soc !== undefined
-          ? parseFloat(record.soc) || 0 // High Voltage Battery
-          : parseFloat(record?.SOC_1 || 0); // Low Voltage Battery
+          ? parseFloat(record.soc) || 0
+          : parseFloat(record?.SOC_1 || record?.soc_1 || 0);
 
       return {
-        Battery: batteryPower, // Current battery power (W)
-        LoadConsumed: dischargeEnergy, // Discharge energy
-        ChargeEnergy: chargeEnergy, // Charge energy (additional field)
-        SOC: soc, // State of Charge (%)
+        nodes: {
+          Battery: Math.abs(batteryPower),
+          // We can optionally attach a central node so the battery has something to connect to visually on the frontend
+          Inverter: Math.abs(batteryPower),
+        },
+        meta: {
+          batteryDirection: batteryPower > 0 ? "charge" : "discharge", // Adjust based on your positive/negative convention
+          SOC: soc,
+          ChargeEnergy: chargeEnergy,
+          DischargeEnergy: dischargeEnergy,
+        },
         deviceType: device?.deviceType,
       };
     }
@@ -1150,7 +1170,7 @@ class DeviceService {
         [device.plant.AutoId],
       );
       deviceDetails =
-        batteryData.find((b: any) => b.GoodsID === device!.sn) || {};
+        batteryData.find((b: any) => b.AutoID === device!.sn) || {};
     } else {
       deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
     }
@@ -1196,6 +1216,106 @@ class DeviceService {
 
     return filteredData;
   };
-}
 
+  // get battery historical graph
+  public static getBatteryHistoricalGraphService = async (
+    sn: string,
+    period: string, // "monthly" or "yearly"
+    dateStr: string // "YYYY-MM" or "YYYY"
+  ) => {
+    const device = await DeviceRepo.getDeviceByIdRepo(sn);
+    if (!device) throw new HttpError("Device not found", "not found", 404);
+
+    const { prisma } = await import("../../imports");
+
+    if (period === "monthly") {
+      // Expect dateStr like 2026-04
+      const [year, month] = dateStr.split("-").map(Number);
+      const startDate = new Date(Date.UTC(year, month - 1, 1));
+      const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+
+      const records = await prisma.batteryDailyData.findMany({
+        where: {
+          sn: sn,
+          date: { gte: startDate, lte: endDate }
+        },
+        orderBy: { date: "asc" }
+      });
+
+      // Group by day to ensure all days of month exist
+      const daysInMonth = endDate.getUTCDate();
+      let result = [];
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dayStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const record = records.find(r => r.date.toISOString().startsWith(dayStr));
+        result.push({
+          date: dayStr,
+          charge: record?.chargeEnergy || 0,
+          discharge: record?.dischargeEnergy || 0,
+          soc: record?.avgSoc || 0,
+          current: record?.current || 0,
+          voltage: record?.voltage || 0,
+          power: record?.power || 0
+        });
+      }
+      return result;
+    } else if (period === "yearly") {
+      // Expect dateStr like 2026
+      const year = parseInt(dateStr);
+      const startDate = new Date(Date.UTC(year, 0, 1));
+      const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+
+      const records = await prisma.batteryDailyData.findMany({
+        where: {
+          sn: sn,
+          date: { gte: startDate, lte: endDate }
+        }
+      });
+
+      let result = [];
+      for (let month = 1; month <= 12; month++) {
+        const monthStr = `${year}-${String(month).padStart(2, "0")}`;
+        const monthRecords = records.filter(r => r.date.getUTCMonth() === month - 1);
+        
+        const sumCharge = monthRecords.reduce((sum: number, r: any) => sum + r.chargeEnergy, 0);
+        const sumDischarge = monthRecords.reduce((sum: number, r: any) => sum + r.dischargeEnergy, 0);
+        const avgSoc = monthRecords.length ? monthRecords.reduce((sum: number, r: any) => sum + r.avgSoc, 0) / monthRecords.length : 0;
+        const avgCurrent = monthRecords.length ? monthRecords.reduce((sum: number, r: any) => sum + r.current, 0) / monthRecords.length : 0;
+        const avgVoltage = monthRecords.length ? monthRecords.reduce((sum: number, r: any) => sum + r.voltage, 0) / monthRecords.length : 0;
+        const avgPower = monthRecords.length ? monthRecords.reduce((sum: number, r: any) => sum + r.power, 0) / monthRecords.length : 0;
+
+        result.push({
+          month: monthStr,
+          chargeDailySum: sumCharge,
+          dischargeDailySum: sumDischarge,
+          avgSoc: parseFloat(avgSoc.toFixed(2)),
+          avgCurrent: parseFloat(avgCurrent.toFixed(2)),
+          avgVoltage: parseFloat(avgVoltage.toFixed(2)),
+          avgPower: parseFloat(avgPower.toFixed(2))
+        });
+      }
+      return result;
+    }
+
+    throw new HttpError("Invalid period. Must be 'monthly' or 'yearly'", "bad request", 400);
+  };
+
+  // get raw battery details
+  public static getBatteryDetailService = async (sn: string) => {
+    const device = await DeviceRepo.getDeviceByIdRepo(sn);
+    if (!device) throw new HttpError("Device not found", "not found", 404);
+
+    const { getBatteryDeviceData } = await import("../../helpers/thirdParty");
+    const todayDate = new Date().toISOString().split("T")[0];
+    
+    // Fetch with page size 1 to get the most recent valid record
+    const batteryData = await getBatteryDeviceData(sn, todayDate, 1, 1);
+    
+    if (!batteryData || !batteryData.result || !batteryData.result.records || batteryData.result.records.length === 0) {
+      return null;
+    }
+
+    return batteryData.result.records[0];
+  };
+}
 export default DeviceService;

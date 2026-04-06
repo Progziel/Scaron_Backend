@@ -68,6 +68,9 @@ router.get(
 
 router.get("/deviceOverview", checkToken, DeviceController.deviceOverview);
 
+router.get("/getBatteryHistoricalGraph", checkToken, DeviceController.getBatteryHistoricalGraph);
+
+router.get("/getBatteryDetail", checkToken, DeviceController.getBatteryDetail);
 //Generator Flow implementation
 // router.get("/")
 

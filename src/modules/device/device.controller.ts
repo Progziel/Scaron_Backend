@@ -685,7 +685,45 @@ class DeviceController {
         return sendResponse(res, 200, "Device Overview", device, "success");
       }
       return sendResponse(res, 200, "Device Overview", [], "success");
-    },
+    }
+  );
+
+  // get battery historical graph
+  public static getBatteryHistoricalGraph = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      const { sn, period, date } = req.query;
+      
+      if (!sn || !period || !date) {
+        return next(HttpError.missingParameters("Serial Number, period, and date fields are required!"));
+      }
+      
+      const graphData: any = await DeviceServices.getBatteryHistoricalGraphService(
+        sn as string,
+        period as string,
+        date as string
+      );
+
+      return sendResponse(res, 200, "Battery Historical Graph", graphData, "success");
+    }
+  );
+
+  // get battery raw detail
+  public static getBatteryDetail = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      console.log("getBatteryDetail");
+      
+      const { sn } = req.query;
+      
+      if (!sn) {
+        return next(HttpError.missingParameters("Serial Number is required!"));
+      }
+      
+      const detail: any = await DeviceServices.getBatteryDetailService(sn as string);
+
+      console.log("detail", detail);
+
+      return sendResponse(res, 200, "Battery Detail", detail || {}, "success");
+    }
   );
 }
 export default DeviceController;

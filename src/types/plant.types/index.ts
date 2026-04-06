@@ -379,5 +379,16 @@ export const deviceDetailFilter = (details: any) => {
     detail: mappedDetail,
     hybridInfo: mappedHybridInfo,
     hybridDetailInfo: mappedHybridDetail,
+    ...(details?.deviceType === "BATTERY" && {
+      soc: details?.soc,
+      soh: details?.soh,
+      cycles: details?.cycles,
+      highestAlarmLevel: details?.highestAlarmLevel,
+      version: details?.version,
+      cellVoltages: details?.cellVoltages,
+      temperatures: details?.temperatures,
+      mStatus: details?.mStatus,
+      faultStatus: details?.faultStatus,
+    }),
   };
 };

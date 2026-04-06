@@ -402,7 +402,13 @@ export const insertDatalogger = async (
   data.append("DataloggerID", DataloggerID);
   data.append("Sign", Sign);
 
-  console.log("hahaha zd", "MemberID"+MemberID, "GroupAutoID"+GroupAutoID, "DataloggerID"+DataloggerID, "Sign"+Sign);
+  console.log(
+    "hahaha zd",
+    "MemberID" + MemberID,
+    "GroupAutoID" + GroupAutoID,
+    "DataloggerID" + DataloggerID,
+    "Sign" + Sign,
+  );
   const config = {
     method: "post" as const,
     maxBodyLength: Infinity,
@@ -697,18 +703,7 @@ export async function getBatteryDeviceData(
   pageNo = 1,
   pageSize = 10,
 ) {
-  const sign =
-    "rGBk7HcF//MkjqLLwFR3Xn0hLloQaSeqxJVN6JJzqCpTcr4kI30lGcoZVVrTMPQ7fWo9WN68wBTXTc8W5LWlBYJ8hTT99HDMzM9HIqyBZQLVaY8ICpBATj99bR7nQ6eUDUMLv4UCbvB9D3LOWkamPve62yW2qvqCXSS1Ib7rTsaCAAkgXP+TtMpfoFufqCA+fp0xmRCxU9ksU61puMFZACpb7BQRlS7lnG+xARGJGIUwB9Eu59eNz1ZQQ1lsDfR6TJbXiaLUwZ8dEDZuSGzpmAmEvqwznEvclRB+1GR9BKhKmJhZhHDGZM+AzQaykmNffiEW8/HyT5+/wK/ZwzJKyA==";
-
-  // console.log(
-  //   "here ================HERe9989",
-  //   sign,
-  //   date,
-  //   pageNo,
-  //   pageSize,
-  //   sn,
-  // );
-
+  const sign = process.env.UZ_SIGN || "";
   const headers = {
     "Content-Type": "application/json",
     "X-Uz-Sign": sign,
@@ -718,7 +713,7 @@ export async function getBatteryDeviceData(
 
   try {
     const response = await axios.get(url, { headers });
-    console.log("✅ BatteriesFromTP:", response.data.result.records);
+    logger("✅ BatteriesFromTP:", response.data);
     return response.data;
   } catch (error: any) {
     logger(
@@ -737,7 +732,7 @@ export const deletePlantThirdParty = async (
     process.env.MONITOR_ACCOUNT_ID as string,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
-  
+
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
   }
@@ -2046,7 +2041,7 @@ export const getHybridLine = async (
       },
       data,
     };
-  
+
     const response: AxiosResponse<ApiResponse> = await axios.request(config);
     return response.data;
   } catch (error: any) {
