@@ -362,15 +362,11 @@ class PlantService {
     plantId: string[],
   ) => {
     const BatteryList: any = await PlantRepo.BatteriesOfPlant(email, plantId);
-    console.log("BatteryListFromDb", BatteryList);
 
     const deviceList = await Promise.all(
       BatteryList.map(async (item: any) => {
         const sn = item.sn;
         const date = new Date().toISOString().split("T")[0];
-        console.log(
-          "before getting each battery info============================",
-        );
         const deviceData = await getBatteryDeviceData(sn, date);
         return { ...deviceData, sn, ...item };
       }),
@@ -391,14 +387,8 @@ class PlantService {
 
         if (record) {
           status = "ONLINE";
-          console.log(
-            "inside record============1zyop",
-            record.M_STATUS_1,
-            record,
-          );
           // Check if it's a Low Voltage Battery (has M_STATUS_1 field)
           if (record.M_STATUS_1 != undefined) {
-            console.log("inside errortesting");
             status = "OFFLINE";
             const mStatus = parseInt(record.M_STATUS_1) || 0;
             // Check for faults first (FAULT_1 through FAULT_6)
@@ -473,7 +463,7 @@ class PlantService {
           parseFloat(record?.POWER_1 || record?.power || "0") || 0;
 
         // Extract capacity - Low Voltage uses CAP_1, High Voltage might not have direct capacity
-        const capacity = parseFloat(record?.CAP_1 || "0") || 0;
+        const capacity = parseFloat(record?.CAP_1 || record?.cap_1 || "0") || 0;
 
         // Extract today yield - Low Voltage uses CH_TODAY (charge) and DH_TODAY (discharge), High Voltage uses batteryChg and batteryDischg
         const todayYield =

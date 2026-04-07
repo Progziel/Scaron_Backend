@@ -366,7 +366,7 @@ class DeviceService {
         [device.plant.AutoId],
       );
       deviceDetails =
-        batteryData.find((b: any) => b.AutoID === device.sn) || {};
+        batteryData.find((b: any) => b.AutoID === device.sn) || {}; // GoodsID === device.sn
     } else {
       // Inverter Logic Here
       const [deviceData, detail, hybridInfo, hybridDetailInfo] =
