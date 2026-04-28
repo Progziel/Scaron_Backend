@@ -250,8 +250,18 @@ cron.schedule("01 23 * * *", async () => {
 });
 
 
+// Concurrency guards — prevent overlapping cycles
+let isInverterAlarmRunning = false;
+let isBatteryFaultRunning = false;
+
 // Periodically check Inverter Alarms (every 45s)
 setInterval(async () => {
+  if (isInverterAlarmRunning) {
+    logger("[CRON] Inverter alarm cycle still running, skipping this tick.");
+    return;
+  }
+  isInverterAlarmRunning = true;
+  try {
   logger(
     "=======================[CRON] Checking Plant/Inverter Alarms =======================\n",
   );
@@ -269,10 +279,9 @@ setInterval(async () => {
 
   let alarms = await Promise.all(
     Plants.map(async (plant: any) => {
-      const plantEmail = plant.customer?.email;
       const [alarmsOfPlant, alarmsOfInverter] = await Promise.all([
-        plantsAlertById(plant.AutoId, plantEmail),
-        inverterAlertById(plant.AutoId, plantEmail),
+        plantsAlertById(plant.AutoId, process.env.MONITOR_ACCOUNT_ID as string),
+        inverterAlertById(plant.AutoId, process.env.MONITOR_ACCOUNT_ID as string),
       ]);
 
       let combinedAlarms: any[] = [];
@@ -320,8 +329,8 @@ setInterval(async () => {
 
       if (user) {
         await NotificationServices.sendPushNotificationService(
-          `Device Alarm - ${alarm.ModelName || "Unknown"}`,
-          `Device ${alarm.GoodsName || alarm.GoodsID || "Unknown"} returned Error Code ${alarm.ErrorCode || alarm.status}. Please check device.`,
+          "Device Alarm Notification",
+          `Device ${alarm.GoodsName || alarm.GoodsID || "Unknown"} (${alarm.ModelName || "Unknown"}) returned Error Code ${alarm.ErrorCode || alarm.status}. Please check device.`,
           user.id,
           "DEVICE"
         );
@@ -331,8 +340,8 @@ setInterval(async () => {
       // Notify installer if available
       if (plant?.installer?.id) {
         await NotificationServices.sendPushNotificationService(
-          `Device Alarm - ${alarm.ModelName || "Unknown"}`,
-          `Device ${alarm.GoodsName || alarm.GoodsID || "Unknown"} at plant ${plant.name} returned Error Code ${alarm.ErrorCode || alarm.status}.`,
+          "Device Alarm Notification",
+          `Device ${alarm.GoodsName || alarm.GoodsID || "Unknown"} (${alarm.ModelName || "Unknown"}) at plant ${plant.name} returned Error Code ${alarm.ErrorCode || alarm.status}.`,
           plant.installer.id,
           "DEVICE"
         );
@@ -346,10 +355,20 @@ setInterval(async () => {
   } else {
     logger(`[CRON] Cycle completed. No fresh alarms within the 45s window.`);
   }
+  } catch (err: any) {
+    logger("[CRON] Error in inverter alarm check:", err?.message || err);
+  } finally {
+    isInverterAlarmRunning = false;
+  }
 }, 45 * 1000);
 
 // Same For Battery Status (every 45 seconds)
 setInterval(async () => {
+  if (isBatteryFaultRunning) {
+    logger("[CRON] Battery fault cycle still running, skipping this tick.");
+    return;
+  }
+  isBatteryFaultRunning = true;
   try {
     logger(
       "=======================[CRON] Checking Battery Status =======================\n",
@@ -492,8 +511,8 @@ setInterval(async () => {
           return diffSeconds >= 0 && diffSeconds <= 45;
         }
 
-        // If no timestamp, assume current fault (within 45 seconds)
-        return true;
+        // No timestamp — skip to avoid spamming notifications every cycle
+        return false;
       });
 
     logger(
@@ -547,5 +566,7 @@ setInterval(async () => {
     logger(`[CRON] Battery status check completed.`);
   } catch (error: any) {
     logger(`[CRON] Error in battery status check:`, error?.message || error);
+  } finally {
+    isBatteryFaultRunning = false;
   }
 }, 45 * 1000);
