@@ -145,8 +145,6 @@ class PlantService {
     const monitorPlantsResponse = await getGroupList(monitorId, monitorSign);
     const plantList = monitorPlantsResponse?.AllGroupList || [];
 
-    // console.log("plantListFromTp: ", plantList);
-
     // 4️ Our DB Plants lists
     let plants = await PlantRepo.getAllPlants(
       userId,
@@ -157,6 +155,8 @@ class PlantService {
       longitude,
     );
 
+    // console.log("DBPlants", plants);
+
     const getCommonPlants: any = plantList
       .map((tpPlant: any) => {
         const matchingDbPlant = plants.find(
@@ -165,14 +165,15 @@ class PlantService {
         return matchingDbPlant ? { ...tpPlant, ...matchingDbPlant } : null;
       })
       .filter((plant: any) => plant !== null);
+
     const list = getCommonPlants.map((plant: any) => {
       return {
         id: plant?.id,
         plantProfile: plant?.plantProfile || "",
         name: plant?.name || "",
-        todayYield: plant?.EToday || 0,
-        totalYield: plant?.ETotal || 0,
-        capacity: plant?.GoodsKWP || 0,
+        todayYield: `${Number(plant?.EToday) / 1000 || 0} kWh`,
+        totalYield: `${Number(plant?.ETotal) / 1000 || 0} kWh`,
+        capacity: `${Number(plant?.GoodsKWP) || 0} kWp`,
         address: plant?.address || "",
         currentPower: plant?.CurrPac || 0,
         AutoID: plant?.AutoID || "0",
@@ -190,6 +191,9 @@ class PlantService {
                   : "UNKNOWN",
       };
     });
+
+    console.log("commonPlants", list);
+
     // Sort And Filter the Plants
     let plantListWithDbInfo = list;
 
@@ -268,6 +272,9 @@ class PlantService {
     const plant: any = await PlantRepo.getPlantByIdRepo(id);
     if (!plant) throw HttpError.notFound("Plant not found");
 
+    console.log("getPlantByID");
+    console.log(plant);
+
     const filteredData = {
       ...plant,
       address: plant.address || "",
@@ -295,8 +302,6 @@ class PlantService {
     // Get plant's inverters list from our database
     const inverters = await DeviceRepo.getDeviceListByPlantAutoIdRepo(plantId);
 
-    console.log("inverters", inverters);
-
     if (!inverters || inverters.length === 0) return [];
 
     const monitorId = process.env.MONITOR_ACCOUNT_ID as string;
@@ -310,6 +315,8 @@ class PlantService {
       return [];
     }
 
+    console.log("InverterList", InverterList);
+
     // Create a Map of SNs from our database for efficient matching and to get customer/plant info
     const inverterMap = new Map(inverters.map((inv: any) => [inv.sn, inv]));
 
@@ -321,13 +328,13 @@ class PlantService {
       // Get the database record for this inverter to access customer and plant info
       const dbInverter = inverterMap.get(device?.GoodsID || "");
 
-      // console.log("dbInverter===================CAPACITY", dbInverter);
+      console.log("dbInverter===================CAPACITY", dbInverter);
       // Calculate capacity properly - if third-party capacity is 0, try to get from model or set reasonable default
       // const capacity = dbInverter?.plant?.capacity || 0;
-      const capacity = 0;
+      const capacity = "0";
 
       return {
-        currentPower: device?.CurrPac || 0,
+        currentPower: String(device?.CurrPac || 0),
         AutoID: device?.AutoID || "0",
         status:
           device?.Light === 1
@@ -342,8 +349,8 @@ class PlantService {
         GoodsID: device?.GoodsID || "",
         ModelName: device?.ModelName || "",
         GoodsName: device?.GoodsName || "",
-        todayYield: device?.EToday || 0,
-        totalYield: device?.ETotal || 0,
+        todayYield: `${(device?.EToday || 0) / 1000} kWh`,
+        totalYield: `${(device?.ETotal || 0) / 1000} kWh`,
         generationTime: device?.Htotal || "",
         DataTime: device?.DataTime || "",
         capacity: capacity,
@@ -367,7 +374,7 @@ class PlantService {
       BatteryList.map(async (item: any) => {
         const sn = item.sn;
         const date = new Date().toISOString().split("T")[0];
-        const deviceData = await getBatteryDeviceData(sn, date);
+        const deviceData = await getBatteryDeviceData(sn, date, 1, 10, -1);
         return { ...deviceData, sn, ...item };
       }),
     );
@@ -376,10 +383,9 @@ class PlantService {
       // .filter((device: any) => device && device.result && device.result.records && device.result.records.length > 0)
       .map((device: any) => {
         const records = device?.result?.records;
-        const record =
-          records && records.length > 0
-            ? records[records.length - 1]
-            : undefined;
+        const record = records && records.length > 0 ? records[0] : undefined;
+
+        console.log("record", record);
 
         // Determine status based on battery type (Low Voltage or High Voltage)
         let status = "OFFLINE"; // Default to OFFLINE if no records found for today
@@ -463,22 +469,37 @@ class PlantService {
           parseFloat(record?.POWER_1 || record?.power || "0") || 0;
 
         // Extract capacity - Low Voltage uses CAP_1, High Voltage might not have direct capacity
-        const capacity = parseFloat(record?.CAP_1 || record?.cap_1 || "0") || 0;
+        // const capacity = parseFloat(record?.CAP_1 || record?.cap_1 || "0") || 0;
+        const capacity =
+          record?.cap_1 && record?.m_V_TOTAL_1
+            ? (parseFloat(record.cap_1) * parseFloat(record.m_V_TOTAL_1)) / 1000
+            : 0;
 
-        // Extract today yield - Low Voltage uses CH_TODAY (charge) and DH_TODAY (discharge), High Voltage uses batteryChg and batteryDischg
+        // Extract today yield - Low Voltage uses CH_TODAY (charge) and DH_TODAY (discharge), High Voltage uses batteryChg and batteryDischarge (Already in kWh)
+        // const todayYield =
+        //   parseFloat(record?.CH_TODAY || record?.batteryChg || "0") || 0;
         const todayYield =
-          parseFloat(record?.CH_TODAY || record?.batteryChg || "0") || 0;
+          parseFloat(record?.ch_TODAY ?? record?.dh_TODAY ?? "0") ||
+          parseFloat(record?.batteryChg || "0") ||
+          0;
 
         // Extract total yield - cumulative values
+        // const totalYield =
+        //   parseFloat(record?.M_A_TOTAL_1 || record?.batteryChg || "0") || 0;
         const totalYield =
-          parseFloat(record?.M_A_TOTAL_1 || record?.batteryChg || "0") || 0;
+          record?.batteryChg !== undefined
+            ? parseFloat(record.batteryChg).toFixed(2)
+            : (parseFloat(record?.ch_TODAY || "0") +
+              parseFloat(record?.dh_TODAY || "0")).toFixed(2);
 
         // Extract SOC - Low Voltage uses SOC_1, High Voltage uses soc
-        const soc = parseFloat(record?.SOC_1 || record?.soc || "0") || 0;
+        const soc =
+          parseFloat(record?.SOC_1 || record?.soc_1 || record?.soc || "0") || 0;
 
         // --- Advanced Metrics ---
         // State of Health & Cycles
-        const soh = parseFloat(record?.SOH_1 || "0") || 0;
+        const soh =
+          parseFloat(record?.SOH_1 || record?.soh_1 || record?.soh || "0") || 0;
         const cycles = parseInt(record?.CYCLE_1 || "0") || 0;
 
         // Firmware and Alarms
@@ -516,11 +537,11 @@ class PlantService {
           GoodsID: device?.sn || "0",
           ModelName: device?.ModelName || "",
           GoodsName: device?.GoodsName || "",
-          todayYield,
-          totalYield,
+          todayYield: `${todayYield} kWh`,
+          totalYield: `${totalYield} kWh`,
           generationTime: record?.time || "",
           DataTime: record?.time || "",
-          capacity,
+          capacity: `${capacity} kWh`,
           deviceType: "BATTERY",
           customerEmail: email,
           customerName: device?.customer?.fullName || "",
@@ -743,9 +764,12 @@ class PlantService {
       return sum + capacity;
     }, 0);
 
-    console.log(`[KWP CALC] totalKwp=${analytics.totalKwp}`);
-
-    return analytics;
+    return {
+      currentPower: `${(analytics.currentPower || 0) / 1000} kWh`,
+      todayGeneration: `${(analytics.todayGeneration || 0) / 1000} kWh`,
+      totalGeneration: `${(analytics.totalGeneration || 0) / 1000} kWh`,
+      totalKwp: `${analytics.totalKwp || 0} kWp`,
+    };
   };
 
   // OLD IMPLEMENTATION - COMMENTED OUT FOR REFERENCE
@@ -780,6 +804,7 @@ class PlantService {
   public static plantCountByIdService = async (plantId: string) => {
     const plant: any = await PlantRepo.getPlantById(plantId);
     if (!plant) throw HttpError.notFound("Plant not found");
+
     const plantCount = await getGroupDetail(plant.customer.email, plant.AutoId);
 
     // Fetch weather data if location is available
@@ -793,10 +818,10 @@ class PlantService {
     }
 
     let filteredData = {
-      powerGeneration: plantCount.ETotal || 0,
+      powerGeneration: `${(plantCount.ETotal || 0) / 1000} kWh`,
       revenue: plantCount.IncomeTotal || 0,
-      todayGeneration: plantCount.EToday || 0,
-      kwp: plantCount.GoodsKWP || 0,
+      todayGeneration: `${(plantCount.EToday || 0) / 1000} kWh`,
+      kwp: `${(plantCount.GoodsKWP || 0) / 1000} kWp`,
       unit: plantCount.unit || "",
       installationDate: plantCount.CreateDate || "",
       weather: weatherData || {},

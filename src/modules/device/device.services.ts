@@ -157,10 +157,12 @@ class DeviceService {
     let deviceList = await DeviceRepo.getDeviceListByUserIdRepo(
       userIdsList.map((child: any) => child.id),
     );
+
     let deviceData = await PlantServices.getBatteriesOfPlant(
       "",
       deviceList.map((device: any) => device.plant.AutoId),
     );
+
     return deviceData;
   };
 
@@ -224,11 +226,11 @@ class DeviceService {
           GoodsID: dbDevice.sn,
           ModelName: "",
           GoodsName: dbDevice.sn,
-          todayYield: 0,
-          totalYield: 0,
+          todayYield: "0 kWh",
+          totalYield: "0 kWh",
           generationTime: "",
           DataTime: "",
-          capacity: 0,
+          capacity: "0 kWh",
           deviceType: "INVERTER",
           customerEmail: dbDevice.customer?.email || "",
           customerName: dbDevice.customer?.fullName || "",
@@ -386,8 +388,12 @@ class DeviceService {
           ),
         ]);
 
-      deviceDetails = { ...deviceData, detail, hybridInfo, hybridDetailInfo };
+      deviceDetails = { ...{...deviceData, totalYield: `${((deviceData.ETotal || 0)/1000).toFixed(2)} kWh`, todayYield: `${((deviceData.EToday || 0)/1000).toFixed(2)} kWh` }, detail, hybridInfo, hybridDetailInfo };
     }
+
+
+    console.log("deviceDetails 0001: ", {...deviceDetails, ...device });
+    console.log("deviceDetails 2221: ", deviceDetailFilter({...deviceDetails, ...device }));
 
     return deviceDetailFilter({ ...device, ...deviceDetails });
   };
@@ -451,7 +457,7 @@ class DeviceService {
       process.env.MONITOR_ACCOUNT_ID as string,
     );
 
-    logger("deviceDetailsFromTP", deviceDetails);
+    // logger("deviceDetailsFromTP", deviceDetails);
 
     // Check if Generator Port is enabled (Register 0x2122 / 8482)
     // Read register 2122 to check if generator is enabled

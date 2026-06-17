@@ -281,6 +281,7 @@ class AuthController {
       const stats = await AuthServices.getDashboardCountService({
         userId,
       });
+
       return sendResponse(
         res,
         200,

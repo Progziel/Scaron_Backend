@@ -365,11 +365,13 @@ class AuthServices {
     let plantsCapacity = plantList
       .map((p) => p.capacity)
       .reduce((a, b) => a + b, 0);
-    // total device
-    let deviceCount = plantList.map((p: any) => p.device).length;
+    
+      // total device
+    let deviceCount = plantList.map((p: any) => p.device).flat().length;
+
     return {
       usersCount: users.length || 0,
-      totalCapacity: plantsCapacity || 0,
+      totalCapacity: `${plantsCapacity || 0} kWp`,
       totalDevice: deviceCount || 0,
       totalPlant: plantList.length || 0,
       subAdminCount:

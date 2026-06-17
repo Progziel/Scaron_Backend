@@ -85,7 +85,9 @@ class PlantController {
     async (req: Request, res: Response, next: NextFunction) => {
       const { id } = req.query;
       if (!id) return next(HttpError.badRequest("Plant ID is required"));
+
       const plant = await PlantServices.getPlantByIdService(id as string);
+
       if (plant) {
         return sendResponse(
           res,
@@ -194,9 +196,11 @@ class PlantController {
   public static getAnalyticsCount = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const userId = req.user.id;
+
       const analytics = await PlantServices.getAnalyticsCountService(
         userId as string,
       );
+      
       if (analytics) {
         return sendResponse(
           res,
@@ -251,9 +255,11 @@ class PlantController {
       const userId = req.user.id;
       const { plantId } = req.query;
       if (!plantId) return next(HttpError.badRequest("Plant ID is required"));
+
       const plantCount = await PlantServices.plantCountByIdService(
         plantId as string,
       );
+
       if (plantCount) {
         return sendResponse(
           res,

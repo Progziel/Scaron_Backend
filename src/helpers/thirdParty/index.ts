@@ -702,6 +702,7 @@ export async function getBatteryDeviceData(
   date: string,
   pageNo = 1,
   pageSize = 10,
+  sort = 1 // 1 -> Ascending, -1 -> Descending
 ) {
   const sign = process.env.UZ_SIGN || "";
   const headers = {
@@ -709,7 +710,7 @@ export async function getBatteryDeviceData(
     "X-Uz-Sign": sign,
   };
 
-  const url = `${BASE_URL}/boot/want/ots/search/${sn}/${date}?pageNo=${pageNo}&pageSize=${pageSize}`;
+  const url = `${BASE_URL}/boot/want/ots/search/${sn}/${date}?pageNo=${pageNo}&pageSize=${pageSize}&sort=${sort}`;
 
   try {
     const response = await axios.get(url, { headers });

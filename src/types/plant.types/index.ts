@@ -373,8 +373,8 @@ export const deviceDetailFilter = (details: any) => {
             : details?.Light == 4
               ? "OFFLINE"
               : "UNKNOWN",
-    todayYield: details?.EToday || 0,
-    totalYield: details?.ETotal || 0,
+    todayYield: details?.todayYield || "0 kWh",
+    totalYield: details?.totalYield || "0 kWh",
     generationTime: details?.Htotal || "",
     detail: mappedDetail,
     hybridInfo: mappedHybridInfo,

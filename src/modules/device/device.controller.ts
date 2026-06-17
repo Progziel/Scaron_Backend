@@ -124,8 +124,6 @@ class DeviceController {
       const deviceOverview: any = await DeviceServices.deviceOverviewService(
         sn as string,
       );
-
-      console.log("testing device inside ==", deviceOverview);
       
       if (device) {
         return sendResponse(
@@ -188,7 +186,7 @@ class DeviceController {
           })),
         };
 
-        console.log("Flow Diagram data", data);
+        // console.log("Flow Diagram data", data);
 
         return sendResponse(res, 200, "Flow Diagram data", data, "success");
       }
