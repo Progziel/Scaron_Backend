@@ -271,10 +271,7 @@ class PlantService {
   public static getPlantByIdService = async (id: string) => {
     const plant: any = await PlantRepo.getPlantByIdRepo(id);
     if (!plant) throw HttpError.notFound("Plant not found");
-
-    console.log("getPlantByID");
-    console.log(plant);
-
+    
     const filteredData = {
       ...plant,
       address: plant.address || "",
@@ -739,9 +736,9 @@ class PlantService {
           (dbp: any) => dbp.AutoId === plant.AutoID,
         );
         if (isInDb) {
-          acc.currentPower += plant?.CurrPac || 0;
-          acc.todayGeneration += plant?.EToday || 0;
-          acc.totalGeneration += plant?.ETotal || 0;
+          acc.currentPower += plant?.CurrPac || 0; // Current power of the power station (kW)
+          acc.todayGeneration += plant?.EToday || 0; // Today's power generation of the power station (kWh)
+          acc.totalGeneration += plant?.ETotal || 0; // Total power generation of the power station (kWh)
         }
         return acc;
       },
@@ -765,7 +762,7 @@ class PlantService {
     }, 0);
 
     return {
-      currentPower: `${(analytics.currentPower || 0) / 1000} kWh`,
+      currentPower: `${(analytics.currentPower || 0) / 1000} kW`,
       todayGeneration: `${(analytics.todayGeneration || 0) / 1000} kWh`,
       totalGeneration: `${(analytics.totalGeneration || 0) / 1000} kWh`,
       totalKwp: `${analytics.totalKwp || 0} kWp`,
