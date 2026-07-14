@@ -2940,20 +2940,6 @@ export const readInverterModbusRegisters = async (
   registerList?: string[],
   callbackUrl?: string,
 ): Promise<ApiResponse> => {
-  // ── GUARD: is a previous command (read or write) still in flight? ──
-  // readRemoteSetting queues a command on Solarman just like a write does,
-  // so it competes for the same per-device slot.
-  const blocked = checkPending(GoodsID);
-  if (blocked) {
-    logger(
-      `⛔ Read rejected for ${GoodsID} — previous ${blocked.cmd.operate} command [${blocked.cmd.registers.join(", ")}] still pending`,
-    );
-    throw new Error(
-      `Device is busy: a previous ${blocked.cmd.operate} command is still in progress. ` +
-        `Please wait up to ${blocked.waitSec}s and try again.`,
-    );
-  }
-
   const Sign = await getSign(
     MemberID,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
@@ -2974,29 +2960,14 @@ export const readInverterModbusRegisters = async (
   }
   const url = `${callbackBase.replace(/\/+$/, "")}/api/modbus/callback`;
 
-  // ── 1. Initiate remote read (queues a command on Solarman) ──
-  // Lock BEFORE the call to prevent a race if two requests land together
-  setPending(GoodsID, regsToRead, "read");
-
   try {
-    const initRes = await initiateRemoteParameterRead(
+    await initiateRemoteParameterRead(
       GoodsID,
       MemberID,
       regsToRead,
       url,
     );
-    logger("📤 Remote read initiated:", JSON.stringify(initRes));
-    // Solarman rejected it (e.g. "Modbus Setting Or Reading" = device busy)
-    if ((initRes as any)?.status !== true) {
-      clearPending(GoodsID); // nothing queued → unlock
-      throw new Error(
-        `Solarman rejected the read command: ${
-          (initRes as any)?.message || "unknown reason"
-        }. The device may be offline or busy with another command.`,
-      );
-    }
   } catch (error: any) {
-    clearPending(GoodsID); // network/HTTP failure → nothing queued → unlock
     logger("❌ Failed to initiate remote read:", error?.message || error);
     throw error;
   }

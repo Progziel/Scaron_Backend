@@ -388,12 +388,23 @@ class DeviceService {
           ),
         ]);
 
-      deviceDetails = { ...{...deviceData, totalYield: `${((deviceData.ETotal || 0)/1000).toFixed(2)} kWh`, todayYield: `${((deviceData.EToday || 0)/1000).toFixed(2)} kWh` }, detail, hybridInfo, hybridDetailInfo };
+      deviceDetails = {
+        ...{
+          ...deviceData,
+          totalYield: `${((deviceData.ETotal || 0) / 1000).toFixed(2)} kWh`,
+          todayYield: `${((deviceData.EToday || 0) / 1000).toFixed(2)} kWh`,
+        },
+        detail,
+        hybridInfo,
+        hybridDetailInfo,
+      };
     }
 
-
-    console.log("deviceDetails 0001: ", {...deviceDetails, ...device });
-    console.log("deviceDetails 2221: ", deviceDetailFilter({...deviceDetails, ...device }));
+    console.log("deviceDetails 0001: ", { ...deviceDetails, ...device });
+    console.log(
+      "deviceDetails 2221: ",
+      deviceDetailFilter({ ...deviceDetails, ...device }),
+    );
 
     return deviceDetailFilter({ ...device, ...deviceDetails });
   };
@@ -735,28 +746,46 @@ class DeviceService {
   public static getModbusRegisterMapService = async () => {
     try {
       const { MODBUS_REGISTER_MAP } = await import("../../helpers/thirdParty");
+      const grouped: Record<string, any[]> = {};
 
-      // Group registers by section
-      const groupedMap: Record<string, any[]> = {};
-
-      MODBUS_REGISTER_MAP.forEach((item) => {
-        if (!groupedMap[item.section]) {
-          groupedMap[item.section] = [];
-        }
-        groupedMap[item.section].push({
-          register: item.reg,
-          field: item.field,
-          unit: item.unit,
-          readWrite: item.rw,
-          description: `${item.field} (${item.unit})`,
+      for (const m of MODBUS_REGISTER_MAP) {
+        if (!grouped[m.section]) grouped[m.section] = [];
+        grouped[m.section].push({
+          register: m.reg,
+          field: m.field,
+          type: m.type,
+          unit: m.unit ?? "",
+          rw: m.rw ?? "RW",
+          options: m.options ?? null, // dropdown ke liye
+          range: m.range ?? null, // min/max validation ke liye
+          note: m.note ?? null,
         });
-      });
+      }
 
       return {
         totalRegisters: MODBUS_REGISTER_MAP.length,
-        sections: groupedMap,
-        // allRegisters: MODBUS_REGISTER_MAP.map((m) => m.reg),
+        sections: Object.keys(grouped), // sidebar order
+        registers: grouped,
       };
+
+      // MODBUS_REGISTER_MAP.forEach((item) => {
+      //   if (!groupedMap[item.section]) {
+      //     groupedMap[item.section] = [];
+      //   }
+      //   groupedMap[item.section].push({
+      //     register: item.reg,
+      //     field: item.field,
+      //     unit: item.unit,
+      //     readWrite: item.rw,
+      //     description: `${item.field} (${item.unit})`,
+      //   });
+      // });
+
+      // return {
+      //   totalRegisters: MODBUS_REGISTER_MAP.length,
+      //   sections: groupedMap,
+      //   // allRegisters: MODBUS_REGISTER_MAP.map((m) => m.reg),
+      // };
     } catch (error: any) {
       logger("Error getting Modbus register map:", error);
       throw new HttpError(
