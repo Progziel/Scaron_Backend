@@ -2940,6 +2940,20 @@ export const readInverterModbusRegisters = async (
   registerList?: string[],
   callbackUrl?: string,
 ): Promise<ApiResponse> => {
+  // ── GUARD: is a previous command (read or write) still in flight? ──
+  // readRemoteSetting queues a command on Solarman just like a write does,
+  // so it competes for the same per-device slot.
+  const blocked = checkPending(GoodsID);
+  if (blocked) {
+    logger(
+      `⛔ Read rejected for ${GoodsID} — previous ${blocked.cmd.operate} command [${blocked.cmd.registers.join(", ")}] still pending`,
+    );
+    throw new Error(
+      `Device is busy: a previous ${blocked.cmd.operate} command is still in progress. ` +
+        `Please wait up to ${blocked.waitSec}s and try again.`,
+    );
+  }
+
   const Sign = await getSign(
     MemberID,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
@@ -2951,25 +2965,40 @@ export const readInverterModbusRegisters = async (
 
   const regsToRead = registerList || getRegisterList();
 
-  // 1. Initiate Remote Read
-  // const url = callbackUrl || process.env.MODBUS_CALLBACK_URL;
-  // const url = "https://sacron-backend.devstagearea.com/api/v1/device/modbus/callback/read-result";
-  const url = "www.sacron-backend.devstagearea.com/";
-
-  if (!url) {
+  // ── Callback URL (env-driven so local/devtunnel vs prod both work) ──
+  const callbackBase = "https://www.sacron-backend.devstagearea.com";
+  if (!callbackBase) {
     throw new Error(
       "MODBUS_CALLBACK_URL is missing in environment variables and no callbackUrl was provided. This is required for remote reading.",
     );
   }
+  const url = `${callbackBase.replace(/\/+$/, "")}/api/modbus/callback`;
+
+  // ── 1. Initiate remote read (queues a command on Solarman) ──
+  // Lock BEFORE the call to prevent a race if two requests land together
+  setPending(GoodsID, regsToRead, "read");
 
   try {
-    await initiateRemoteParameterRead(GoodsID, MemberID, regsToRead, url);
-    console.log("✅ Remote read initiated successfully");
-  } catch (error) {
-    console.warn(
-      "⚠️ Failed to initiate remote read, but proceeding to fetch existing data:",
-      error,
+    const initRes = await initiateRemoteParameterRead(
+      GoodsID,
+      MemberID,
+      regsToRead,
+      url,
     );
+    logger("📤 Remote read initiated:", JSON.stringify(initRes));
+    // Solarman rejected it (e.g. "Modbus Setting Or Reading" = device busy)
+    if ((initRes as any)?.status !== true) {
+      clearPending(GoodsID); // nothing queued → unlock
+      throw new Error(
+        `Solarman rejected the read command: ${
+          (initRes as any)?.message || "unknown reason"
+        }. The device may be offline or busy with another command.`,
+      );
+    }
+  } catch (error: any) {
+    clearPending(GoodsID); // network/HTTP failure → nothing queued → unlock
+    logger("❌ Failed to initiate remote read:", error?.message || error);
+    throw error;
   }
 
   // 1.5 Wait for device to process (simulate "Read" button wait time)
@@ -3121,8 +3150,10 @@ export const readInverterModbusRegisters = async (
       // raw: rawMap,
     };
   } catch (error: any) {
-    console.error(
-      "Error reading inverter Modbus registers:",
+    // The read command IS still queued on Solarman — do NOT clear the lock here.
+    // It will be released by the callback, or auto-expire after 600s.
+    logger(
+      "❌ Error fetching inverter settings:",
       error?.response?.data || error.message,
     );
     throw error;
@@ -3169,7 +3200,7 @@ export const writeInverterModbusRegisters = async (
     throw new Error(Sign?.message || "Sign is required");
   }
 
-  const callbackBase = "https://sacron-backend.devstagearea.com";
+  const callbackBase = "https://www.sacron-backend.devstagearea.com";
   if (!callbackBase) throw new Error("MODBUS_CALLBACK_URL is not set");
   const url = `${callbackBase.replace(/\/+$/, "")}/api/modbus/callback`;
 
