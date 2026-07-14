@@ -32,7 +32,7 @@ router.get(
 );
 
 router.post(
-  "/modbus/:sn/:memberId/write",
+  "/modbus/:sn/write",
   checkToken,
   DeviceController.writeModbusRegisters,
 );

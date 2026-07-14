@@ -3058,9 +3058,7 @@ export const readInverterModbusRegisters = async (
  */
 export const writeInverterModbusRegisters = async (
   GoodsID: string,
-  MemberID: string,
   registerValues: Record<string, string | number>,
-  callbackUrl?: string,
 ): Promise<ApiResponse> => {
   // ── GUARD: is a previous command still in flight for this device? ──
   const blocked = checkPending(GoodsID);

@@ -698,7 +698,6 @@ class DeviceService {
         await import("../../helpers/thirdParty");
       const data = await writeInverterModbusRegisters(
         sn,
-        memberId,
         registerValues,
       );
       await createLogs({
@@ -996,7 +995,7 @@ class DeviceService {
         await import("../../helpers/thirdParty");
 
       // Write to Generator Dry force ON/OFF register (2156)
-      const result = await writeInverterModbusRegisters(sn, memberId, {
+      const result = await writeInverterModbusRegisters(sn, {
         "2156": mode,
       });
 
@@ -1093,7 +1092,6 @@ class DeviceService {
 
       const result = await writeInverterModbusRegisters(
         sn,
-        memberId,
         registerValues,
       );
 

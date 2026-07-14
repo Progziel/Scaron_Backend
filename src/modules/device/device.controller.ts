@@ -307,7 +307,7 @@ class DeviceController {
   public static writeModbusRegisters = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const user = req.user;
-      const { sn, memberId } = req.params;
+      const { sn } = req.params;
       const { registers } = req.body; // Object with register: value pairs
 
       if (!sn) {
@@ -324,7 +324,7 @@ class DeviceController {
 
       const data = await DeviceServices.writeModbusRegistersService(
         sn,
-        memberId as string,
+        process.env.MONITOR_ACCOUNT_ID as string,
         registers,
         user,
       );
