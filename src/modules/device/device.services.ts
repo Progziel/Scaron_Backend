@@ -658,25 +658,9 @@ class DeviceService {
   // Read Modbus registers from inverter
   public static readModbusRegistersService = async (
     sn: string,
-    memberId: string,
-    registerList?: string[],
+    registerList: string[],
   ) => {
     try {
-      // Get device from database to verify it exists and get customer email
-      const device = await DeviceRepo.getDeviceByIdRepo(sn);
-      if (!device) {
-        throw new HttpError("Device not found", "not-found", 404);
-      }
-
-      // Use customer email as MemberID (not UUID)
-      const customerEmail = device.customer.email;
-
-      logger("Reading Modbus registers for device:", {
-        sn,
-        customerEmail,
-        registerCount: registerList?.length || "all",
-      });
-
       const { readInverterModbusRegisters } =
         await import("../../helpers/thirdParty");
 

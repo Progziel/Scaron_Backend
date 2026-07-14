@@ -1759,7 +1759,7 @@ export const MODBUS_REGISTER_MAP: ModbusRegisterMap[] = [
     range: { min: 0, max: 90 },
     note: "UI shows 'US (Americas IEEE1547)' = 18 (0x0012)",
     options: {
-      "0": "0xFFFF UNKNOWN",
+      "0": "0xFFFF Register Address",
       "1": "AU — AS/NZS 4777.2 Region B",
       "2": "DE — VDE 0126-1-1/A1",
       "3": "TW — TW GRID",
@@ -2937,50 +2937,22 @@ export const initiateRemoteParameterRead = async (
 export const readInverterModbusRegisters = async (
   GoodsID: string,
   MemberID: string,
-  registerList?: string[],
-  callbackUrl?: string,
+  registerList: string[],
 ): Promise<ApiResponse> => {
   const Sign = await getSign(
     MemberID,
     process.env.MONITOR_ACCOUNT_PASSWORD as string,
   );
-
   if (Sign.status === false) {
     throw new Error(Sign?.message || "Sign is required");
   }
 
-  const regsToRead = registerList || getRegisterList();
+  const regs = registerList.length ? registerList : getRegisterList();
 
-  // ── Callback URL (env-driven so local/devtunnel vs prod both work) ──
-  const callbackBase = "https://www.sacron-backend.devstagearea.com";
-  if (!callbackBase) {
-    throw new Error(
-      "MODBUS_CALLBACK_URL is missing in environment variables and no callbackUrl was provided. This is required for remote reading.",
-    );
-  }
-  const url = `${callbackBase.replace(/\/+$/, "")}/api/modbus/callback`;
-
-  try {
-    await initiateRemoteParameterRead(
-      GoodsID,
-      MemberID,
-      regsToRead,
-      url,
-    );
-  } catch (error: any) {
-    logger("❌ Failed to initiate remote read:", error?.message || error);
-    throw error;
-  }
-
-  // 1.5 Wait for device to process (simulate "Read" button wait time)
-  console.log("⏳ Waiting 5 seconds for device to update data...");
-  await new Promise((resolve) => setTimeout(resolve, 5000));
-
-  // 2. Fetch Inverter Settings
   const data = new FormData();
+  data.append("MemberID", process.env.MONITOR_ACCOUNT_ID as string);
   data.append("GoodsID", GoodsID);
-  data.append("MemberID", MemberID);
-  data.append("ModbusArr", JSON.stringify(regsToRead));
+  data.append("ModbusArr", JSON.stringify(regs));
   data.append("Sign", Sign);
 
   const config = {
@@ -2997,62 +2969,15 @@ export const readInverterModbusRegisters = async (
   try {
     const response: AxiosResponse<any[]> = await axios.request(config);
 
-    console.log("📡 Modbus API Request2:", {
-      GoodsID,
-      MemberID,
-      RegistersRequested: regsToRead.length,
-      URL: config.url,
-    });
-
-    console.log(
-      "📡 Modbus API Response Status:",
-      response.status,
-      response.statusText,
-    );
-    console.log(
-      "📡 Modbus API Response Data Length:",
-      response.data?.length || 0,
-    );
-
     let rows: any[] = [];
     const rawData = response.data;
-
-    // Debug raw type
-    console.log(
-      "📡 Raw Response Type:",
-      typeof rawData,
-      "IsArray:",
-      Array.isArray(rawData),
-    );
 
     if (Array.isArray(rawData)) {
       rows = rawData;
     } else if (typeof rawData === "object" && rawData !== null) {
-      // If it's a flat object like {"5000": "10"}, treat it as a single row containing all registers
-      // OR map it to an array. The loop below expects objects.
-      // If the response is {"5000": "10", "5001": "20"}, we can wrap it as [rawData]
-      console.log("⚠️ Response is an object, treating as single row");
       rows = [rawData];
     } else {
-      console.warn("⚠️ Unexpected response format:", typeof rawData);
       rows = [];
-    }
-
-    // If empty response, log warning
-    if (rows.length === 0) {
-      console.warn("⚠️ WARNING: Third-party API returned empty data!");
-      console.warn("⚠️ Possible reasons:");
-      console.warn("   1. Device is offline or not responding");
-      console.warn("   2. Device doesn't support Modbus register reading");
-      console.warn("   3. MemberID (email) doesn't have access to this device");
-      console.warn("   4. Device serial number (GoodsID) is incorrect");
-      console.log("📊 Request details:", {
-        GoodsID,
-        MemberID,
-        RegisterCount: regsToRead.length,
-      });
-    } else {
-      console.log("✅ Received data from device");
     }
 
     // Build raw register map from response
@@ -3074,12 +2999,6 @@ export const readInverterModbusRegisters = async (
         }
       }
     }
-
-    console.log(
-      "🗺️ Parsed",
-      Object.keys(rawMap).length,
-      "unique registers from response",
-    );
 
     // Build grouped and normalized payload
     const grouped: Record<string, any> = {};
@@ -3121,8 +3040,6 @@ export const readInverterModbusRegisters = async (
       // raw: rawMap,
     };
   } catch (error: any) {
-    // The read command IS still queued on Solarman — do NOT clear the lock here.
-    // It will be released by the callback, or auto-expire after 600s.
     logger(
       "❌ Error fetching inverter settings:",
       error?.response?.data || error.message,

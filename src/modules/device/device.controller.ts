@@ -249,8 +249,8 @@ class DeviceController {
   public static readModbusRegisters = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const user = req.user;
-      const { sn, memberId } = req.params;
-      const { registers } = req.query; // Optional: comma-separated list of specific registers
+      const { sn } = req.params;
+      const { registers } = req.query;
 
       if (!sn) {
         return next(HttpError.missingParameters("Serial Number is required!"));
@@ -259,11 +259,14 @@ class DeviceController {
       // Parse custom register list if provided
       const registerList = registers
         ? (registers as string).split(",").map((r) => r.trim())
-        : undefined;
+        : [];
+
+      if(registerList.length == 0){
+        return next(HttpError.missingParameters("Registers are required!"));
+      }
 
       const data = await DeviceServices.readModbusRegistersService(
         sn,
-        memberId as string, // This parameter is kept for backward compatibility but service will use device's customer email
         registerList,
       );
 

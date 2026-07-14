@@ -24,11 +24,13 @@ router.get(
   checkToken,
   DeviceController.getModbusRegisterMap,
 );
+
 router.get(
-  "/modbus/:sn/:memberId/read",
+  "/modbus/:sn/read",
   checkToken,
   DeviceController.readModbusRegisters,
 );
+
 router.post(
   "/modbus/:sn/:memberId/write",
   checkToken,
