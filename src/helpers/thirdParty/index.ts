@@ -2198,7 +2198,9 @@ export const writeInverterModbusRegisters = async (
   }
 
   // Use configured callback URL or provided one
-  const url = "www.cloudinverter.net/";
+  // const url = "www.sacron-backend.devstagearea.com/";
+  // const url = "www.cloudinverter.net/";
+  const url = "www.devstagearea.com/"
 
   const data = new FormData();
   data.append("GoodsID", GoodsID);
