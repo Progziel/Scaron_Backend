@@ -746,47 +746,29 @@ class DeviceService {
   public static getModbusRegisterMapService = async () => {
     try {
       const { MODBUS_REGISTER_MAP } = await import("../../helpers/thirdParty");
-      const grouped: Record<string, any[]> = {};
+
+      // Same shape as the read endpoint: { section: { field: {...} } }
+      const grouped: Record<string, Record<string, any>> = {};
 
       for (const m of MODBUS_REGISTER_MAP) {
-        if (!grouped[m.section]) grouped[m.section] = [];
-        grouped[m.section].push({
-          register: m.reg,
-          field: m.field,
-          type: m.type,
+        if (!grouped[m.section]) grouped[m.section] = {};
+
+        grouped[m.section][m.field] = {
+          value: null, // no device data yet — schema only
           unit: m.unit ?? "",
-          value: null,
+          reg: m.reg,
           rw: m.rw ?? "RW",
-          options: m.options ?? null, // dropdown ke liye
-          range: m.range ?? null, // min/max validation ke liye
-          note: m.note ?? null,
-        });
+          raw: null,
+          ...(m.options ? { options: m.options } : {}),
+          ...(m.range ? { range: m.range } : {}),
+        };
       }
 
       return {
         totalRegisters: MODBUS_REGISTER_MAP.length,
         sections: Object.keys(grouped), // sidebar order
-        registers: grouped,
+        data: grouped,
       };
-
-      // MODBUS_REGISTER_MAP.forEach((item) => {
-      //   if (!groupedMap[item.section]) {
-      //     groupedMap[item.section] = [];
-      //   }
-      //   groupedMap[item.section].push({
-      //     register: item.reg,
-      //     field: item.field,
-      //     unit: item.unit,
-      //     readWrite: item.rw,
-      //     description: `${item.field} (${item.unit})`,
-      //   });
-      // });
-
-      // return {
-      //   totalRegisters: MODBUS_REGISTER_MAP.length,
-      //   sections: groupedMap,
-      //   // allRegisters: MODBUS_REGISTER_MAP.map((m) => m.reg),
-      // };
     } catch (error: any) {
       logger("Error getting Modbus register map:", error);
       throw new HttpError(
