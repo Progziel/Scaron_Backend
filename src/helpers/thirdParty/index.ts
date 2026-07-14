@@ -6,6 +6,7 @@ import { logger } from "../../utils";
 import {
   checkPending,
   clearPending,
+  formatWait,
   setPending,
 } from "../../utils/modbus-pending";
 dotenv.config();
@@ -3069,10 +3070,7 @@ export const writeInverterModbusRegisters = async (
     return {
       status: false,
       code: "COMMAND_PENDING",
-      message:
-        `A previous command for this inverter is still in progress ` +
-        `(registers: ${blocked.cmd.registers.join(", ")}). ` +
-        `Please wait up to ${blocked.waitSec}s and try again.`,
+      message: `Inverter busy — previous command still running. Retry in ${formatWait(blocked.waitSec)}.`,
       pendingRegisters: blocked.cmd.registers,
       retryAfterSec: blocked.waitSec,
     };
@@ -3113,16 +3111,15 @@ export const writeInverterModbusRegisters = async (
 
   try {
     const response: AxiosResponse<any> = await axios.request(config);
-    logger("RAW:", JSON.stringify(response.data, null, 2));
 
     // ── Solarman rejected the command ──
     if (response?.data?.status !== true) {
       clearPending(GoodsID); // nothing is actually queued, so unlock
       return {
         status: false,
-        code: "SOLARMAN_REJECTED",
+        code: "SENERGY_REJECTED",
         message:
-          "Solarman rejected the command. The inverter may be offline, or a " +
+          "SENERGY rejected the command. The inverter may be offline, or a " +
           "previous command is still unresolved on their side.",
         registersAttempted: registers,
         raw: response.data,
