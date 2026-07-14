@@ -755,6 +755,7 @@ class DeviceService {
           field: m.field,
           type: m.type,
           unit: m.unit ?? "",
+          value: null,
           rw: m.rw ?? "RW",
           options: m.options ?? null, // dropdown ke liye
           range: m.range ?? null, // min/max validation ke liye
