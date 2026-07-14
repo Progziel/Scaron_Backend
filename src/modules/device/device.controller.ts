@@ -95,7 +95,7 @@ class DeviceController {
       } = req.query;
       if (!userId)
         return next(HttpError.missingParameters("User Id is required! "));
-      
+
       const device: any = await DeviceServices.getAllDeviceListService(
         userId as string,
         deviceType as DeviceType | "All",
@@ -124,7 +124,7 @@ class DeviceController {
       const deviceOverview: any = await DeviceServices.deviceOverviewService(
         sn as string,
       );
-      
+
       if (device) {
         return sendResponse(
           res,
@@ -343,6 +343,42 @@ class DeviceController {
         {},
         "failed",
       );
+    },
+  );
+
+  // Callback endpoint for write operation results
+  public static modbusCallback = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      res.status(200).send("success");
+      try {
+        const { GoodsID, operate, modbusInfo, SystemTime } = req.body;
+
+        // 🔓 release the lock
+        const { clearPending } = await import("../../utils/modbus-pending");
+        const cmd = clearPending(GoodsID);
+
+        const info =
+          typeof modbusInfo === "string" ? JSON.parse(modbusInfo) : modbusInfo;
+
+        logger("📩 CALLBACK", {
+          sn: GoodsID,
+          operate,
+          time: SystemTime,
+          results: info,
+          roundTripSec: cmd
+            ? ((Date.now() - cmd.sentAt) / 1000).toFixed(1)
+            : "unknown",
+        });
+
+        for (const [reg, code] of Object.entries(info ?? {})) {
+          const ok = String(code) === "1";
+          logger(
+            `   ${ok ? "✅" : "❌"} 0x${reg} → ${ok ? "SUCCESS" : "FAIL"}`,
+          );
+        }
+      } catch (err) {
+        logger("Callback parse error:", err);
+      }
     },
   );
 
@@ -683,45 +719,58 @@ class DeviceController {
         return sendResponse(res, 200, "Device Overview", device, "success");
       }
       return sendResponse(res, 200, "Device Overview", [], "success");
-    }
+    },
   );
 
   // get battery historical graph
   public static getBatteryHistoricalGraph = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const { sn, period, date } = req.query;
-      
-      if (!sn || !period || !date) {
-        return next(HttpError.missingParameters("Serial Number, period, and date fields are required!"));
-      }
-      
-      const graphData: any = await DeviceServices.getBatteryHistoricalGraphService(
-        sn as string,
-        period as string,
-        date as string
-      );
 
-      return sendResponse(res, 200, "Battery Historical Graph", graphData, "success");
-    }
+      if (!sn || !period || !date) {
+        return next(
+          HttpError.missingParameters(
+            "Serial Number, period, and date fields are required!",
+          ),
+        );
+      }
+
+      const graphData: any =
+        await DeviceServices.getBatteryHistoricalGraphService(
+          sn as string,
+          period as string,
+          date as string,
+        );
+
+      return sendResponse(
+        res,
+        200,
+        "Battery Historical Graph",
+        graphData,
+        "success",
+      );
+    },
   );
 
   // get battery raw detail
   public static getBatteryDetail = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       console.log("getBatteryDetail");
-      
+
       const { sn } = req.query;
-      
+
       if (!sn) {
         return next(HttpError.missingParameters("Serial Number is required!"));
       }
-      
-      const detail: any = await DeviceServices.getBatteryDetailService(sn as string);
+
+      const detail: any = await DeviceServices.getBatteryDetailService(
+        sn as string,
+      );
 
       console.log("detail", detail);
 
       return sendResponse(res, 200, "Battery Detail", detail || {}, "success");
-    }
+    },
   );
 }
 export default DeviceController;

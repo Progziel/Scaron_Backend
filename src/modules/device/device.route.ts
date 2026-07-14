@@ -1,5 +1,5 @@
 import { Router } from "express";
-import { checkToken, upload } from "../../imports";
+import { checkToken, logger, upload } from "../../imports";
 import DeviceController from "./device.controller";
 
 const router = Router();
@@ -9,7 +9,11 @@ router.get("/checkDevice", checkToken, DeviceController.checkDevice);
 router.get("/getAllDeviceList", checkToken, DeviceController.getAllDeviceList);
 router.get("/getDeviceBySn", checkToken, DeviceController.getDeviceBySn);
 router.get("/getDeviceDetails", checkToken, DeviceController.getDeviceDetail);
-router.get("/getDeviceFlowDiagram", checkToken, DeviceController.getFlowDiagram);
+router.get(
+  "/getDeviceFlowDiagram",
+  checkToken,
+  DeviceController.getFlowDiagram,
+);
 router.post("/uploadFirmware", checkToken, DeviceController.uploadFirmware);
 router.get("/getFirmwareList", checkToken, DeviceController.getFirmwareList);
 router.delete("/deleteDevice", checkToken, DeviceController.deleteDevice);
@@ -30,6 +34,8 @@ router.post(
   checkToken,
   DeviceController.writeModbusRegisters,
 );
+
+router.post("/modbus/callback", upload.none(), DeviceController.modbusCallback);
 
 // Generator Control Routes
 router.get(
@@ -68,7 +74,11 @@ router.get(
 
 router.get("/deviceOverview", checkToken, DeviceController.deviceOverview);
 
-router.get("/getBatteryHistoricalGraph", checkToken, DeviceController.getBatteryHistoricalGraph);
+router.get(
+  "/getBatteryHistoricalGraph",
+  checkToken,
+  DeviceController.getBatteryHistoricalGraph,
+);
 
 router.get("/getBatteryDetail", checkToken, DeviceController.getBatteryDetail);
 //Generator Flow implementation
