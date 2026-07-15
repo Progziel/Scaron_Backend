@@ -704,7 +704,7 @@ export async function getBatteryDeviceData(
   date: string,
   pageNo = 1,
   pageSize = 10,
-  sort = -1, // 1 -> Ascending, -1 -> Descending
+  sort = 1, // 1 -> Ascending, -1 -> Descending
 ) {
   const sign = process.env.UZ_SIGN || "";
   const headers = {
@@ -724,6 +724,146 @@ export async function getBatteryDeviceData(
       error.response?.data || error.message,
     );
   }
+}
+
+/**
+ * UZ battery records arrive with inconsistent key casing — the provider
+ * flips fields between UPPER_CASE and lower_case without notice
+ * (e.g. "SOC_1" ⇄ "soc_1", "power" ⇄ "POWER"). The Flutter models expect the
+ * exact casing documented in UZ_OpenApi (Low Voltage = UPPER_CASE,
+ * High Voltage = camelCase), so we canonicalise every incoming key back to
+ * the documented form. Only KEYS are corrected — values are passed through
+ * untouched so the payload stays identical to what the frontend already parses.
+ */
+const UZ_CANONICAL_KEYS: string[] = [
+  // Shared
+  "sn",
+  "time",
+  // Low Voltage Battery
+  "A_1",
+  "BATT_SN",
+  "CAP_1",
+  "CH_TODAY",
+  "CREATE_AT",
+  "CYCLE_1",
+  "DH_TODAY",
+  "FAULT_1",
+  "FAULT_2",
+  "FAULT_3",
+  "FAULT_4",
+  "FAULT_5",
+  "FAULT_6",
+  "MAX_DOD",
+  "M_A_TOTAL_1",
+  "M_POWER_1",
+  "M_SOC_1",
+  "M_STATUS_1",
+  "M_V_TOTAL_1",
+  "POWER_1",
+  "SOC_1",
+  "SOH_1",
+  "S_PROT_1",
+  "T1",
+  "T2",
+  "T3",
+  "T4",
+  "T5",
+  "T_ENV",
+  "V_1",
+  "V_2",
+  "V_3",
+  "V_4",
+  "V_5",
+  "V_6",
+  "V_7",
+  "V_8",
+  "V_9",
+  "V_10",
+  "V_11",
+  "V_12",
+  "V_13",
+  "V_14",
+  "V_15",
+  "V_16",
+  "V_STATE_1",
+  "V_STATE_2",
+  "V_STATE_3",
+  "V_STATE_4",
+  "V_STATE_5",
+  "V_STATE_6",
+  "V_STATE_7",
+  "V_STATE_8",
+  "V_STATE_9",
+  "V_STATE_10",
+  "V_STATE_11",
+  "V_STATE_12",
+  "V_STATE_13",
+  "V_STATE_14",
+  "V_STATE_15",
+  "V_STATE_16",
+  "V_TOTAL_1",
+  // High Voltage Battery
+  "avgTemp",
+  "batteryChg",
+  "batteryDischg",
+  "bcmuHardware",
+  "bcmuSoftware",
+  "bmuHardware",
+  "bmuSoftware",
+  "bootVer",
+  "chgContactorStatus",
+  "ctlBoxVer",
+  "current",
+  "cycleCount",
+  "deviceType",
+  "dischgRelayStatus",
+  "faultStatus",
+  "moduleStatus1",
+  "pack",
+  "power",
+  "prechgRelayStatus",
+  "soc",
+  "soh",
+  "voltage",
+  "alarmLevel1",
+  "alarmLevel2",
+  "alarmLevel3",
+  "highestAlarmLevel",
+  // Nested "pack" object keys (High Voltage)
+  "volt",
+  "temp",
+];
+
+// lowercased key -> canonical documented key
+const UZ_CANONICAL_LOOKUP: Record<string, string> = UZ_CANONICAL_KEYS.reduce(
+  (acc, key) => {
+    acc[key.toLowerCase()] = key;
+    return acc;
+  },
+  {} as Record<string, string>,
+);
+
+/**
+ * Recursively remaps a UZ record's keys to their documented canonical casing.
+ * Unknown keys are preserved as-is so nothing UZ adds in future is dropped.
+ */
+export function normalizeBatteryRecord(record: any): any {
+  if (Array.isArray(record)) {
+    return record.map((item) => normalizeBatteryRecord(item));
+  }
+  if (record && typeof record === "object") {
+    const normalized: Record<string, any> = {};
+    for (const [key, value] of Object.entries(record)) {
+      const canonicalKey = UZ_CANONICAL_LOOKUP[key.toLowerCase()] ?? key;
+      // Recurse into nested objects/arrays (e.g. High Voltage "pack" array)
+      normalized[canonicalKey] =
+        value && typeof value === "object"
+          ? normalizeBatteryRecord(value)
+          : value;
+    }
+    return normalized;
+  }
+  return record;
 }
 
 // Function to delete group info

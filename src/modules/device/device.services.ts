@@ -1331,22 +1331,37 @@ class DeviceService {
     const device = await DeviceRepo.getDeviceByIdRepo(sn);
     if (!device) throw new HttpError("Device not found", "not found", 404);
 
-    const { getBatteryDeviceData } = await import("../../helpers/thirdParty");
-    const todayDate = new Date().toISOString().split("T")[0];
+    const { getBatteryDeviceData, normalizeBatteryRecord } = await import(
+      "../../helpers/thirdParty"
+    );
 
-    // Fetch with page size 1 to get the most recent valid record
-    const batteryData = await getBatteryDeviceData(sn, todayDate, 1, 1);
+    // Fetch the single most recent record. sort = -1 (descending) makes UZ
+    // return the newest reading first, so records[0] is always the latest.
+    const fetchLatestRecord = async (date: string) => {
+      const batteryData = await getBatteryDeviceData(sn, date, 1, 1, -1);
+      const records = batteryData?.result?.records;
+      return Array.isArray(records) && records.length > 0 ? records[0] : null;
+    };
 
-    if (
-      !batteryData ||
-      !batteryData.result ||
-      !batteryData.result.records ||
-      batteryData.result.records.length === 0
-    ) {
+    // UZ groups data per calendar day. Near the UTC day boundary (or if the
+    // battery hasn't reported yet today) today's bucket can be empty, so fall
+    // back to yesterday to still return the most recent actual reading.
+    const toDateString = (d: Date) => d.toISOString().split("T")[0];
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+
+    const latestRecord =
+      (await fetchLatestRecord(toDateString(today))) ??
+      (await fetchLatestRecord(toDateString(yesterday)));
+
+    if (!latestRecord) {
       return null;
     }
 
-    return batteryData.result.records[0];
+    // UZ flips key casing unpredictably — canonicalise so the frontend always
+    // receives the documented field names (payload shape stays identical).
+    return normalizeBatteryRecord(latestRecord);
   };
 }
 export default DeviceService;

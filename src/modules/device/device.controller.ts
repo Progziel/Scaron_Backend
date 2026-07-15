@@ -758,8 +758,6 @@ class DeviceController {
   // get battery raw detail
   public static getBatteryDetail = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
-      console.log("getBatteryDetail");
-
       const { sn } = req.query;
 
       if (!sn) {
@@ -769,8 +767,6 @@ class DeviceController {
       const detail: any = await DeviceServices.getBatteryDetailService(
         sn as string,
       );
-
-      console.log("detail", detail);
 
       return sendResponse(res, 200, "Battery Detail", detail || {}, "success");
     },
