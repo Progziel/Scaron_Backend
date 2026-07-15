@@ -415,16 +415,28 @@ class DeviceService {
     if (!device) throw new HttpError("Device not found", "not found", 404);
 
     if (device.deviceType === "BATTERY") {
+      const { normalizeBatteryRecord } = await import(
+        "../../helpers/thirdParty"
+      );
+
+      // sort = -1 (descending) so records[0] is the newest reading, instead of
+      // relying on paging order to land on the latest record.
       let batteryData = await getBatteryDeviceData(
         device.sn,
         new Date().toISOString().split("T")[0],
+        1,
+        1,
+        -1,
       );
       logger("batteryData", batteryData);
 
-      // Extract the most recent record from the response array (last item)
+      // Extract the most recent record and canonicalise its key casing so the
+      // reads below are immune to UZ flipping UPPER/lower case.
       const records = batteryData?.result?.records;
       const record =
-        records && records.length > 0 ? records[records.length - 1] : undefined;
+        records && records.length > 0
+          ? normalizeBatteryRecord(records[0])
+          : undefined;
 
       // Map battery data based on whether it's Low Voltage or High Voltage battery
       const batteryPower =

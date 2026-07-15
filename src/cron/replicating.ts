@@ -1,6 +1,8 @@
 import cron from "node-cron";
 import {
   getBatteryDeviceData,
+  normalizeBatteryRecord,
+  syncBatteryDailyData,
   getDeviceBySN,
   getEndUserSummaryInfo,
   logger,
@@ -10,6 +12,18 @@ import {
 } from "../imports";
 import NotificationServices from "../modules/notification/notification.services";
 import AuthRepo from "../modules/auth/auth.repo";
+
+// Timezone the daily-logging cron fires in and computes "today" for. Defaults
+// to Asia/Karachi so it runs at 23:01 local regardless of where the server is
+// hosted. Override with the CRON_TIMEZONE env var (e.g. "UTC").
+const CRON_TIMEZONE = process.env.CRON_TIMEZONE || "Asia/Karachi";
+
+// Today's date as YYYY-MM-DD in CRON_TIMEZONE (en-CA formats as YYYY-MM-DD),
+// so the cron's day bucket matches the wall-clock day it fires on.
+const todayInCronTz = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: CRON_TIMEZONE }).format(
+    new Date(),
+  );
 
 // for running on every minute
 // cron.schedule("* * * * *", async () => { }
@@ -152,102 +166,45 @@ cron.schedule("0 0 * * *", async () => {
 });
 
 // For pulling data from third party for Batteries running every day right before midnight
-cron.schedule("01 23 * * *", async () => {
-  logger("=======================[CRON] Pulling battery data for daily logging =======================\n");
-  try {
-    const batteries = await prisma.device.findMany({
-      where: { deviceType: "BATTERY" },
-      include: { customer: true }
-    });
-    
-    if (!batteries.length) {
-      logger("[CRON] No batteries found for logging.");
-      return;
-    }
+cron.schedule(
+  "01 23 * * *",
+  async () => {
+    logger("=======================[CRON] Pulling battery data for daily logging =======================\n");
+    try {
+      const batteries = await prisma.device.findMany({
+        where: { deviceType: "BATTERY" },
+        include: { customer: true },
+      });
 
-    const todayDate = new Date().toISOString().split("T")[0]; // YYYY-MM-DD
-    const insertResults = await Promise.allSettled(
-      batteries.map(async (battery: any) => {
-        try {
-          if (!battery?.sn || !battery?.customer?.email) return;
+      if (!batteries.length) {
+        logger("[CRON] No batteries found for logging.");
+        return;
+      }
 
-          const batteryData = await getBatteryDeviceData(battery.sn, todayDate, 1, 10);
-          
-          if (!batteryData || !batteryData.result || !batteryData.result.records || batteryData.result.records.length === 0) {
-            return;
+      const todayDate = todayInCronTz(); // YYYY-MM-DD in CRON_TIMEZONE
+      const insertResults = await Promise.allSettled(
+        batteries.map(async (battery: any) => {
+          try {
+            if (!battery?.sn || !battery?.customer?.email) return;
+
+            // Aggregate the full day's readings into one row (true averages for
+            // soc/current/voltage/power, daily total for charge/discharge).
+            await syncBatteryDailyData(battery.sn, todayDate);
+          } catch (err: any) {
+            logger("[CRON] Daily battery upsert error:", err?.message || err);
           }
+        }),
+      );
 
-          const record = batteryData.result.records[0]; // Most recent record
-
-          // Parse normalized metrics depending on Low or High voltage structure
-          const isHighVoltage = record?.faultStatus !== undefined;
-          
-          const chargeEnergy = isHighVoltage 
-            ? parseFloat(record?.batteryChg || "0") 
-            : parseFloat(record?.CH_TODAY || record?.ch_TODAY || "0");
-            
-          const dischargeEnergy = isHighVoltage 
-            ? parseFloat(record?.batteryDischg || "0") 
-            : parseFloat(record?.DH_TODAY || record?.dh_TODAY || "0");
-            
-          const avgSoc = isHighVoltage 
-            ? parseFloat(record?.soc || "0") 
-            : parseFloat(record?.SOC_1 || record?.soc_1 || "0");
-
-          const current = isHighVoltage
-            ? parseFloat(record?.current || "0")
-            : parseFloat(record?.A_1 || record?.a_1 || "0") || parseFloat(record?.M_A_TOTAL_1 || "0");
-
-          const voltage = isHighVoltage
-            ? parseFloat(record?.voltage || "0")
-            : parseFloat(record?.V_TOTAL_1 || "0") || parseFloat(record?.M_V_TOTAL_1 || "0");
-
-          const power = isHighVoltage
-            ? parseFloat(record?.power || "0")
-            : parseFloat(record?.POWER_1 || record?.power_1 || "0") || parseFloat(record?.M_POWER_1 || "0");
-
-          // We use upsert so we only ever have 1 record per sn/date combination securely stored
-          await prisma.batteryDailyData.upsert({
-            where: {
-              sn_date: {
-                sn: battery.sn,
-                date: new Date(todayDate)
-              }
-            },
-            update: {
-              chargeEnergy,
-              dischargeEnergy,
-              avgSoc,
-              current,
-              voltage,
-              power,
-              rawData: record
-            },
-            create: {
-              sn: battery.sn,
-              date: new Date(todayDate),
-              chargeEnergy,
-              dischargeEnergy,
-              avgSoc,
-              current,
-              voltage,
-              power,
-              rawData: record
-            }
-          });
-        } catch (err: any) {
-             logger("[CRON] Daily battery upsert error:", err?.message || err);
-        }
-      })
-    );
-
-    const succeeded = insertResults.filter((r) => r.status === "fulfilled").length;
-    const failed = insertResults.filter((r) => r.status === "rejected").length;
-    logger(`[CRON] BatteryDailyData insert/update: ${succeeded} succeeded, ${failed} failed`);
-  } catch(err: any) {
-    logger("[CRON] outer loop Error:", err);
-  }
-});
+      const succeeded = insertResults.filter((r) => r.status === "fulfilled").length;
+      const failed = insertResults.filter((r) => r.status === "rejected").length;
+      logger(`[CRON] BatteryDailyData insert/update: ${succeeded} succeeded, ${failed} failed`);
+    } catch (err: any) {
+      logger("[CRON] outer loop Error:", err);
+    }
+  },
+  { timezone: CRON_TIMEZONE },
+);
 
 
 // Concurrency guards — prevent overlapping cycles
@@ -403,11 +360,13 @@ setInterval(async () => {
             return null;
           }
 
+          // sort = -1 (descending) → records[0] is the newest reading.
           const batteryData = await getBatteryDeviceData(
             battery.sn,
             new Date().toISOString().split("T")[0],
             1,
-            10,
+            1,
+            -1,
           );
 
           if (
@@ -420,7 +379,8 @@ setInterval(async () => {
             return null;
           }
 
-          const record = batteryData.result.records[0];
+          // Canonicalise key casing so status/fault detection is immune to UZ flipping case.
+          const record = normalizeBatteryRecord(batteryData.result.records[0]);
 
           // Determine status and check for faults
           let status = "UNKNOWN";

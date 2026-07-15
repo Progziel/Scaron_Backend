@@ -6,6 +6,7 @@ import {
   plantsAlertById,
   getHybridLine,
   getBatteryDeviceData,
+  normalizeBatteryRecord,
 } from "../imports";
 
 const router = Router();
@@ -68,61 +69,85 @@ router.post(
   "/redirection/getBatteryDeviceData",
   async (req: Request, res: Response): Promise<any> => {
     try {
-      const { sn, date, pageNo = 1, pageSize = 288, sort } = req.body;
-      const response = await getBatteryDeviceData(sn, date, pageNo, pageSize, sort);
+      const { sn, date } = req.body;
+
+      // This endpoint powers the full-day battery curve, so we must return the
+      // ENTIRE day's readings in chronological order — never just the first
+      // page. A battery that logs more frequently than every 5 min produces
+      // more than one page, and fetching only page 1 (ascending) would drop the
+      // most recent readings, so the evening/night part of the curve would be
+      // missing. We therefore page through the whole day and concatenate.
+      const PAGE_SIZE = 288; // proven-safe page size for the UZ API
+      const MAX_PAGES = 50; // runaway guard (=> up to 14,400 readings/day)
+      const SORT_ASC = 1; // 1 = ascending => oldest → newest (chronological)
+
+      // First page also reports how many pages the day spans.
+      const response = await getBatteryDeviceData(sn, date, 1, PAGE_SIZE, SORT_ASC);
 
       // Standardize graph data to ensure consistency across High and Low voltage models
       if (response?.result?.records && Array.isArray(response.result.records)) {
-        response.result.records = response.result.records.map((record: any) => {
-          const power =
-            parseFloat(
-              record.POWER_1 || record.power_1 || record.power || "0",
-            ) || 0;
+        // Collect every remaining page (in order) so no readings are dropped.
+        let allRecords: any[] = [...response.result.records];
+        const totalPages = Math.min(Number(response.result.pages) || 1, MAX_PAGES);
 
-          // Calculate average temperature
+        if (totalPages > 1) {
+          const remainingPages = await Promise.all(
+            Array.from({ length: totalPages - 1 }, (_, i) =>
+              getBatteryDeviceData(sn, date, i + 2, PAGE_SIZE, SORT_ASC),
+            ),
+          );
+          for (const page of remainingPages) {
+            if (Array.isArray(page?.result?.records)) {
+              allRecords = allRecords.concat(page.result.records);
+            }
+          }
+        }
+
+        const standardizedRecords = allRecords.map((record: any) => {
+          // Derive the standardized fields from a case-canonicalised copy so
+          // UZ flipping UPPER/lower case can't zero-out SOC/Power/Voltage. The
+          // original `record` is still spread as-is, so the passthrough payload
+          // (and its key casing) stays exactly what the client already parses.
+          const n = normalizeBatteryRecord(record);
+
+          const power =
+            parseFloat(n.POWER_1 || n.power || "0") || 0;
+
+          // Calculate average temperature (Low Voltage cell temps T1..T5)
           let tempSum = 0;
           let tempCount = 0;
           for (let i = 1; i <= 6; i++) {
-            if (record[`TEMP_${i}`] !== undefined) {
-              tempSum += parseFloat(record[`TEMP_${i}`]);
-              tempCount++;
-            } else if (record[`t${i}`] !== undefined) {
-              // Handle UZ lowercase keys like 't1', 't2'
-              tempSum += parseFloat(record[`t${i}`]);
-              tempCount++;
-            } else if (record[`temp_${i}`] !== undefined) {
-              tempSum += parseFloat(record[`temp_${i}`]);
+            if (n[`T${i}`] !== undefined) {
+              tempSum += parseFloat(n[`T${i}`]);
               tempCount++;
             }
           }
-          const avgTemp = record.avgTemp
-            ? parseFloat(record.avgTemp)
+          const avgTemp = n.avgTemp
+            ? parseFloat(n.avgTemp)
             : tempCount > 0
               ? tempSum / tempCount
               : 0;
 
           return {
             ...record,
-            SOC:
-              parseFloat(record.SOC_1 || record.soc_1 || record.soc || "0") ||
-              0,
+            SOC: parseFloat(n.SOC_1 || n.soc || "0") || 0,
             CurrentPower: power,
             Power: power,
             Charge: power > 0 ? power : 0,
             Discharge: power < 0 ? Math.abs(power) : 0,
-            Voltage:
-              parseFloat(
-                record.U_1 ||
-                  record.u_1 ||
-                  record.VOLT_1 ||
-                  record.volt_1 ||
-                  record.volt ||
-                  record.v_TOTAL_1 ||
-                  "0",
-              ) || 0,
+            Voltage: parseFloat(n.V_TOTAL_1 || n.voltage || "0") || 0,
             AvgTemp: parseFloat(avgTemp.toFixed(2)),
           };
         });
+
+        // Return the full day in one response. Keys are unchanged; only the
+        // paging meta is made consistent with the aggregated record set so the
+        // client still sees the same response shape it already parses.
+        response.result.records = standardizedRecords;
+        response.result.total = Number(response.result.total) || standardizedRecords.length;
+        response.result.size = standardizedRecords.length;
+        response.result.current = 1;
+        response.result.pages = 1;
       }
 
       return res.status(200).json(response);

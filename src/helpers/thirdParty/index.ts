@@ -866,6 +866,44 @@ export function normalizeBatteryRecord(record: any): any {
   return record;
 }
 
+/**
+ * Fetches EVERY reading a battery logged on a given day by paging through all
+ * result pages (UZ returns them paginated, so a single page can silently drop
+ * the rest of the day's data). Records come back RAW (not normalized) in
+ * chronological order (oldest → newest). Returns [] on failure / no data.
+ */
+export async function fetchAllBatteryDayRecords(
+  sn: string,
+  date: string,
+  pageSize = 288, // proven-safe page size for the UZ API
+  maxPages = 50, // runaway guard (=> up to 14,400 readings/day)
+): Promise<any[]> {
+  const SORT_ASC = 1; // ascending => oldest → newest
+
+  // First page also reports how many pages the day spans.
+  const first = await getBatteryDeviceData(sn, date, 1, pageSize, SORT_ASC);
+  const firstRecords = first?.result?.records;
+  if (!Array.isArray(firstRecords) || firstRecords.length === 0) return [];
+
+  let all: any[] = [...firstRecords];
+  const totalPages = Math.min(Number(first.result.pages) || 1, maxPages);
+
+  if (totalPages > 1) {
+    const remainingPages = await Promise.all(
+      Array.from({ length: totalPages - 1 }, (_, i) =>
+        getBatteryDeviceData(sn, date, i + 2, pageSize, SORT_ASC),
+      ),
+    );
+    for (const page of remainingPages) {
+      if (Array.isArray(page?.result?.records)) {
+        all = all.concat(page.result.records);
+      }
+    }
+  }
+
+  return all;
+}
+
 // Function to delete group info
 export const deletePlantThirdParty = async (
   MemberID: string,
