@@ -68,8 +68,8 @@ router.post(
   "/redirection/getBatteryDeviceData",
   async (req: Request, res: Response): Promise<any> => {
     try {
-      const { sn, date, pageNo = 1, pageSize = 288 } = req.body;
-      const response = await getBatteryDeviceData(sn, date, pageNo, pageSize);
+      const { sn, date, pageNo = 1, pageSize = 288, sort = -1 } = req.body;
+      const response = await getBatteryDeviceData(sn, date, pageNo, pageSize, sort);
 
       // Standardize graph data to ensure consistency across High and Low voltage models
       if (response?.result?.records && Array.isArray(response.result.records)) {

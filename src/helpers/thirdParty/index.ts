@@ -704,7 +704,7 @@ export async function getBatteryDeviceData(
   date: string,
   pageNo = 1,
   pageSize = 10,
-  sort = 1, // 1 -> Ascending, -1 -> Descending
+  sort = -1, // 1 -> Ascending, -1 -> Descending
 ) {
   const sign = process.env.UZ_SIGN || "";
   const headers = {
