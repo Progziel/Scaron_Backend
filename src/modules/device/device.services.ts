@@ -1328,9 +1328,6 @@ class DeviceService {
 
   // get raw battery details
   public static getBatteryDetailService = async (sn: string) => {
-    const device = await DeviceRepo.getDeviceByIdRepo(sn);
-    if (!device) throw new HttpError("Device not found", "not found", 404);
-
     const { getBatteryDeviceData, normalizeBatteryRecord } = await import(
       "../../helpers/thirdParty"
     );
