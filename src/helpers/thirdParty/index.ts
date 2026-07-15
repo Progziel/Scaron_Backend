@@ -886,7 +886,13 @@ export async function fetchAllBatteryDayRecords(
   if (!Array.isArray(firstRecords) || firstRecords.length === 0) return [];
 
   let all: any[] = [...firstRecords];
-  const totalPages = Math.min(Number(first.result.pages) || 1, maxPages);
+  // UZ's `result.pages` is unreliable (returns 0 / under-reports), so derive the
+  // page count from `result.total`, which is accurate.
+  const totalRecords = Number(first.result.total) || firstRecords.length;
+  const totalPages = Math.min(
+    Math.max(Math.ceil(totalRecords / pageSize), 1),
+    maxPages,
+  );
 
   if (totalPages > 1) {
     const remainingPages = await Promise.all(

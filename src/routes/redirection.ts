@@ -87,8 +87,15 @@ router.post(
       // Standardize graph data to ensure consistency across High and Low voltage models
       if (response?.result?.records && Array.isArray(response.result.records)) {
         // Collect every remaining page (in order) so no readings are dropped.
+        // NOTE: UZ's `result.pages` is unreliable (returns 0, or under-reports
+        // by one), so we derive the page count from `result.total`, which is
+        // accurate. Falling back to the page-1 length only if total is missing.
         let allRecords: any[] = [...response.result.records];
-        const totalPages = Math.min(Number(response.result.pages) || 1, MAX_PAGES);
+        const totalRecords = Number(response.result.total) || allRecords.length;
+        const totalPages = Math.min(
+          Math.max(Math.ceil(totalRecords / PAGE_SIZE), 1),
+          MAX_PAGES,
+        );
 
         if (totalPages > 1) {
           const remainingPages = await Promise.all(
