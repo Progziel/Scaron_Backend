@@ -57,6 +57,12 @@ router.post(
         req.body.date,
       );
 
+      // This is live chart data — make sure no proxy/CDN/client HTTP layer
+      // serves a cached copy, so the app always gets the freshest response.
+      res.set("Cache-Control", "no-store, no-cache, must-revalidate");
+      res.set("Pragma", "no-cache");
+      res.set("Expires", "0");
+
       return res.status(200).json(response);
     } catch (error: any) {
       console.error("Error fetching Hybrid Line:", error);
