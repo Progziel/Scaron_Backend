@@ -277,3 +277,6 @@ export const logger = (message: any, ...args: any[]) => {
 export const createLogs = async (payload: LogsInterface): Promise<any> => {
   return await prisma.activityLog.create({ data: payload });
 };
+
+export const sum = (arr: any[] = []) =>
+  arr.reduce((acc, val) => acc + parseFloat(val || 0), 0);

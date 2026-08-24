@@ -220,10 +220,13 @@ class AuthController {
         longitude,
         IsActive,
       } = req.query;
+
       if (!userId) {
         return next(HttpError.validationError("User ID is required"));
       }
+
       if (role == "All") role = null;
+      
       const users = await AuthServices.userListFlowService({
         role: role as Role,
         userId: userId as string,
@@ -235,6 +238,7 @@ class AuthController {
         longitude: Number(longitude),
         IsActive,
       });
+
       return sendResponse(
         res,
         200,
@@ -277,6 +281,7 @@ class AuthController {
       const stats = await AuthServices.getDashboardCountService({
         userId,
       });
+
       return sendResponse(
         res,
         200,

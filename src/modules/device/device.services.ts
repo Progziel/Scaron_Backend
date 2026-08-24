@@ -13,6 +13,13 @@ import {
   createLogs,
   getHybridLine,
   getBatteryDeviceData,
+  deleteDatalogger,
+  insertDatalogger,
+  deleteInverterInfo,
+  getInverterDetailInfoBySN,
+  getHybridInfoBySN,
+  getHybridDetailInfoBySN,
+  sum,
 } from "../../imports";
 import DeviceRepo from "./device.repo";
 import PlantRepo from "../plant/plant.repo";
@@ -32,7 +39,8 @@ class DeviceService {
     deviceType: DeviceType,
     sn: string,
     plantId: string,
-    user: User
+    user: User,
+    dsn?: string,
   ) => {
     if (user && user.allowDeviceCreation === false) {
       throw HttpError.forbidden("You don't have permission to create device");
@@ -40,59 +48,121 @@ class DeviceService {
     //check plant exists
     const plant = await DeviceRepo.getPlantByIdRepo(plantId);
     if (!plant) throw new HttpError("Plant does not exist", "not-found", 404);
+
     // check device exists
     const device = await DeviceRepo.checkDeviceRepo(sn);
     if (device) throw new HttpError("Device already exists", "conflict", 409);
-    // bind device to plant on cloud platform
-    const bind: any =
-      deviceType !== "BATTERY" &&
-      (await insertInverterInfo(plant.customer.email, plant.AutoId || "", sn));
-    // const deviceDetails = await getDeviceBySN(sn, plant.customer.email);
-    // logger("bind", bind, plant.customer.email, plant.AutoId || "", sn);
-    if (bind.status || deviceType === "BATTERY") {
-      const customerId = plant.customerId;
-      const add = await DeviceRepo.addDeviceRepo(
-        deviceType,
-        sn,
-        plantId,
-        customerId
-      );
-      await createLogs({
-        userId: user.id,
-        action: "Add New Device",
-        logType: LogType.DEVICE,
-        logData: {
-          deviceType: deviceType,
-          sn: sn,
-          plantId: plantId,
-          customerId: customerId,
-        },
-        description:
-          "Device SN: " +
-          sn +
-          " added to Plant: " +
-          plant.name +
-          " by " +
-          user.email,
-      });
-      return {
-        ...add,
-        customerEmail: plant.customer.email,
-        // GoodsID: deviceDetails.GoodsID,
-      };
+
+    if (deviceType === "BATTERY") {
+      const date = new Date().toISOString().split("T")[0];
+      const batteryResponse = await getBatteryDeviceData(sn, date);
+
+      if (!batteryResponse || batteryResponse.code === -4001) {
+        throw new HttpError(
+          "Battery Serial Number not found on UZ Portal. Please ensure your WiFi stick is correctly configured and registered in the UZ Energy App/Portal first.",
+          "not-found",
+          404,
+        );
+      }
+    } else {
+      const memberID = process.env.MONITOR_ACCOUNT_ID as string;
+
+      // Step 1: Try to add/bind the inverter to the plant directly
+      let bind = await insertInverterInfo(memberID, plant.AutoId || "", sn);
+      logger("insertInverterInfo (first attempt) response", bind);
+
+      // Step 2: If binding failed, the inverter may already be registered elsewhere.
+      //         Delete it from the platform first, then retry binding.
+      if (bind.status === false) {
+        logger(
+          "Binding failed — attempting deleteInverterInfo before retry...",
+        );
+
+        const deleteResult = await deleteInverterInfo(memberID, sn);
+        logger("deleteInverterInfo result", deleteResult);
+
+        // Retry binding after deletion
+        bind = await insertInverterInfo(memberID, plant.AutoId || "", sn);
+        logger("insertInverterInfo (retry after delete) response", bind);
+
+        // If retry also fails, throw error
+        if (bind.status === false) {
+          createLogs({
+            userId: user.id,
+            action: "Binding Device to external system",
+            logType: LogType.DEVICE,
+            logData: {
+              deviceType: deviceType,
+              sn: sn,
+              plantId: plantId,
+              customerId: plant.customerId,
+            },
+            description: `Device SN: ${sn} failed to bind to Plant: ${plant.name} by ${user.email}`,
+          });
+          throw new HttpError(
+            "Inverter does not exist on main account",
+            "external-api-error",
+            500,
+          );
+        }
+      }
+
+      // Step 3: Bind the Datalogger -- NEED TO DISSCUSS TO RESOLVE
+      // const dataloggerId = dsn || sn;
+      // const dataloggerBind = await insertDatalogger(
+      //   memberID,
+      //   plant.AutoId || "",
+      //   dataloggerId
+      // );
+
+      // if (dataloggerBind && dataloggerBind.status === false) {
+      //   throw new HttpError(
+      //     `Failed to add datalogger to Power Station (Plant). ${dataloggerBind.message || ""}`,
+      //     "external-api-error",
+      //     500,
+      //   );
+      // }
     }
-    return null;
+
+    const newDevice = await DeviceRepo.addDeviceRepo(
+      deviceType,
+      sn,
+      plantId,
+      plant.customerId,
+      dsn,
+    );
+
+    await createLogs({
+      userId: user.id,
+      action: "Add New Device",
+      logType: LogType.DEVICE,
+      logData: {
+        deviceType: deviceType,
+        sn: sn,
+        plantId: plantId,
+        customerId: plant.customerId,
+      },
+      description: `Device SN: ${sn} added to Plant: ${plant.name} by ${user.email}`,
+    });
+
+    // The endpoint acts intelligently to register both components depending on deviceType directly up above!
+    return {
+      ...newDevice,
+      customerEmail: plant.customer.email,
+    };
   };
 
   // Helper function to fetch BATTERY devices
   private static fetchBatteryDevices = async (userIdsList: any[]) => {
     let deviceList = await DeviceRepo.getDeviceListByUserIdRepo(
-      userIdsList.map((child: any) => child.id)
+      userIdsList.map((child: any) => child.id),
     );
+
     let deviceData = await PlantServices.getBatteriesOfPlant(
       "",
-      deviceList.map((device: any) => device.plant.AutoId)
+      deviceList.map((device: any) => device.plant.AutoId),
     );
+
     return deviceData;
   };
 
@@ -101,12 +171,11 @@ class DeviceService {
     // Get all INVERTER devices from our database
     let dbDeviceList = await DeviceRepo.getDeviceListByUserIdAndTypeRepo(
       userIdsList.map((child: any) => child.id),
-      "INVERTER"
+      "INVERTER",
     );
 
     // Group devices by plant AutoId and customer email to minimize API calls
     const plantDeviceMap = new Map<string, { devices: any[]; email: string }>();
-
     dbDeviceList.forEach((device: any) => {
       const key = `${device.plant.AutoId}_${device.customer.email}`;
       if (!plantDeviceMap.has(key)) {
@@ -126,11 +195,11 @@ class DeviceService {
           const inverterData = await PlantServices.getDeviceListOfPlantService(
             plantAutoId,
             "INVERTER",
-            email
+            email,
           );
           return inverterData || [];
-        }
-      )
+        },
+      ),
     );
 
     // Create a map of third-party data by GoodsID (SN) for quick lookup
@@ -157,11 +226,11 @@ class DeviceService {
           GoodsID: dbDevice.sn,
           ModelName: "",
           GoodsName: dbDevice.sn,
-          todayYield: 0,
-          totalYield: 0,
+          todayYield: "0 kWh",
+          totalYield: "0 kWh",
           generationTime: "",
           DataTime: "",
-          capacity: 0,
+          capacity: "0 kWh",
           deviceType: "INVERTER",
           customerEmail: dbDevice.customer?.email || "",
           customerName: dbDevice.customer?.fullName || "",
@@ -178,7 +247,7 @@ class DeviceService {
     status: string,
     page: number,
     pageSize: number,
-    search: string
+    search: string,
   ) => {
     let getUser = await AuthRepo.findById(userId);
     if (!getUser) {
@@ -210,7 +279,6 @@ class DeviceService {
         this.fetchBatteryDevices(userIdsList),
         this.fetchInverterDevices(userIdsList),
       ]);
-
       // Combine both device types
       flatDevicesList = [...batteryDevices, ...inverterDevices];
       ForCount = flatDevicesList;
@@ -224,13 +292,13 @@ class DeviceService {
       const monitorUsers = await getEndUserInfo();
       // 4 Filter only users present in both lists
       const validMonitorUsers = monitorUsers.filter((u: any) =>
-        memberIds.includes(u.MemberID)
+        memberIds.includes(u.MemberID),
       );
       //======================================= Get there plants list with their devices =======================================
       // 5 Get Our DB Plants lists
       let plantsWithDevices = await PlantRepo.getAllPlants(
         "",
-        validMonitorUsers.map((u: any) => u.MemberID)
+        validMonitorUsers.map((u: any) => u.MemberID),
       );
 
       // ====================================== Get there device list for each plant From Third party =======================================
@@ -239,9 +307,9 @@ class DeviceService {
           PlantServices.getDeviceListOfPlantService(
             plant.AutoId,
             deviceType,
-            plant.customer.email
-          )
-        )
+            plant.customer.email,
+          ),
+        ),
       );
 
       flatDevicesList = devicesList.flat();
@@ -251,7 +319,7 @@ class DeviceService {
     // Apply search filter if provided
     if (search) {
       flatDevicesList = flatDevicesList.filter((device: any) =>
-        device.GoodsName?.toLowerCase().includes(search.toLowerCase())
+        device.GoodsID?.toLowerCase().includes(search.toLowerCase()),
       );
     }
 
@@ -259,7 +327,7 @@ class DeviceService {
     const validStatuses = ["OFFLINE", "STANDBY", "FAULT", "ONLINE"];
     if (status && validStatuses.includes(status)) {
       flatDevicesList = flatDevicesList.filter(
-        (device: any) => device.status === status
+        (device: any) => device.status === status,
       );
     }
 
@@ -291,8 +359,52 @@ class DeviceService {
   public static getDeviceBySnService = async (user: any, sn: string) => {
     const device: any = await DeviceRepo.getDeviceByIdRepo(sn);
     if (!device) throw new HttpError("Device not found", "not found", 404);
-    // Get Device From third party
-    const deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
+
+    // Get Device From third party based on type
+    let deviceDetails: any;
+    if (device.deviceType === "BATTERY") {
+      const batteryData = await PlantServices.getBatteriesOfPlant(
+        process.env.MONITOR_ACCOUNT_ID as string,
+        [device.plant.AutoId],
+      );
+      deviceDetails =
+        batteryData.find((b: any) => b.AutoID === device.sn) || {}; // GoodsID === device.sn
+    } else {
+      // Inverter Logic Here
+      const [deviceData, detail, hybridInfo, hybridDetailInfo] =
+        await Promise.all([
+          getDeviceBySN(device.sn, process.env.MONITOR_ACCOUNT_ID as string),
+          getInverterDetailInfoBySN(
+            device.sn,
+            process.env.MONITOR_ACCOUNT_ID as string,
+          ),
+          getHybridInfoBySN(
+            device.sn,
+            process.env.MONITOR_ACCOUNT_ID as string,
+          ),
+          getHybridDetailInfoBySN(
+            device.sn,
+            process.env.MONITOR_ACCOUNT_ID as string,
+          ),
+        ]);
+
+      deviceDetails = {
+        ...{
+          ...deviceData,
+          totalYield: `${((deviceData.ETotal || 0) / 1000).toFixed(2)} kWh`,
+          todayYield: `${((deviceData.EToday || 0) / 1000).toFixed(2)} kWh`,
+        },
+        detail,
+        hybridInfo,
+        hybridDetailInfo,
+      };
+    }
+
+    console.log("deviceDetails 0001: ", { ...deviceDetails, ...device });
+    console.log(
+      "deviceDetails 2221: ",
+      deviceDetailFilter({ ...deviceDetails, ...device }),
+    );
 
     return deviceDetailFilter({ ...device, ...deviceDetails });
   };
@@ -303,81 +415,161 @@ class DeviceService {
     if (!device) throw new HttpError("Device not found", "not found", 404);
 
     if (device.deviceType === "BATTERY") {
-      let batteryData = await getBatteryDeviceData(device.sn,new Date().toISOString().split("T")[0]);
+      const { normalizeBatteryRecord } = await import(
+        "../../helpers/thirdParty"
+      );
+
+      // sort = -1 (descending) so records[0] is the newest reading, instead of
+      // relying on paging order to land on the latest record.
+      let batteryData = await getBatteryDeviceData(
+        device.sn,
+        new Date().toISOString().split("T")[0],
+        1,
+        1,
+        -1,
+      );
       logger("batteryData", batteryData);
-      
-      // Extract the first record from the response
-      const record = batteryData?.result?.records?.[0];
-      
+
+      // Extract the most recent record and canonicalise its key casing so the
+      // reads below are immune to UZ flipping UPPER/lower case.
+      const records = batteryData?.result?.records;
+      const record =
+        records && records.length > 0
+          ? normalizeBatteryRecord(records[0])
+          : undefined;
+
       // Map battery data based on whether it's Low Voltage or High Voltage battery
-      const batteryPower = record?.power !== undefined 
-        ? parseFloat(record.power) || 0  // High Voltage Battery
-        : parseFloat(record?.POWER_1 || 0);  // Low Voltage Battery
-      
-      const dischargeEnergy = record?.batteryDischg !== undefined
-        ? parseFloat(record.batteryDischg) || 0  // High Voltage Battery (cumulative)
-        : parseFloat(record?.DH_TODAY || 0);  // Low Voltage Battery (today)
-      
-      const chargeEnergy = record?.batteryChg !== undefined
-        ? parseFloat(record.batteryChg) || 0  // High Voltage Battery (cumulative)
-        : parseFloat(record?.CH_TODAY || 0);  // Low Voltage Battery (today)
-      
-      const soc = record?.soc !== undefined
-        ? parseFloat(record.soc) || 0  // High Voltage Battery
-        : parseFloat(record?.SOC_1 || 0);  // Low Voltage Battery
-      
+      const batteryPower =
+        record?.power !== undefined
+          ? parseFloat(record.power) || 0 // High Voltage Battery
+          : parseFloat(record?.POWER_1 || record?.power_1 || 0); // Low Voltage Battery
+
+      const dischargeEnergy =
+        record?.batteryDischg !== undefined
+          ? parseFloat(record.batteryDischg) || 0
+          : parseFloat(record?.DH_TODAY || record?.dh_TODAY || 0);
+
+      const chargeEnergy =
+        record?.batteryChg !== undefined
+          ? parseFloat(record.batteryChg) || 0
+          : parseFloat(record?.CH_TODAY || record?.ch_TODAY || 0);
+
+      const soc =
+        record?.soc !== undefined
+          ? parseFloat(record.soc) || 0
+          : parseFloat(record?.SOC_1 || record?.soc_1 || 0);
+
       return {
-        Battery: batteryPower,  // Current battery power (W)
-        LoadConsumed: dischargeEnergy,  // Discharge energy
-        ChargeEnergy: chargeEnergy,  // Charge energy (additional field)
-        SOC: soc,  // State of Charge (%)
+        nodes: {
+          Battery: Math.abs(batteryPower),
+          // We can optionally attach a central node so the battery has something to connect to visually on the frontend
+          Inverter: Math.abs(batteryPower),
+        },
+        meta: {
+          batteryDirection: batteryPower > 0 ? "charge" : "discharge", // Adjust based on your positive/negative convention
+          SOC: soc,
+          ChargeEnergy: chargeEnergy,
+          DischargeEnergy: dischargeEnergy,
+        },
         deviceType: device?.deviceType,
       };
     }
     // Get Device From third party
     const deviceDetails = await getDataForGraph(
       device.sn,
-      device.customer.email
+      process.env.MONITOR_ACCOUNT_ID as string,
     );
-    
-    // logger("deviceDetails", deviceDetails);
+
+    // logger("deviceDetailsFromTP", deviceDetails);
 
     // Check if Generator Port is enabled (Register 0x2122 / 8482)
     // Read register 2122 to check if generator is enabled
     let isGeneratorEnabled = false;
     try {
-      const { readInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { readInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
       const generatorPortData = await readInverterModbusRegisters(
         device.sn,
         device.customer.email,
-        ["2122"] // 0x2122 = GEN Port register
+        ["2122"], // 0x2122 = GEN Port register
       );
-      
+
       // Check if Generator Port register value is 1 (Generator mode)
       // const genPortValue = generatorPortData?.data?.["Generator Setting"]?.["GEN Port"]?.value;
       const genPortValue = 1;
       isGeneratorEnabled = genPortValue === 1;
-      
-      logger(`🔌 Generator Port Check for ${device.sn}: ${isGeneratorEnabled ? 'ENABLED (value=1)' : 'DISABLED (value=' + genPortValue + ')'}`);
+
+      logger(
+        `🔌 Generator Port Check for ${device.sn}: ${
+          isGeneratorEnabled
+            ? "ENABLED (value=1)"
+            : "DISABLED (value=" + genPortValue + ")"
+        }`,
+      );
     } catch (error) {
       logger("⚠️ Could not read Generator Port register, assuming disabled");
       isGeneratorEnabled = false;
     }
 
+    const batteryPower =
+      parseFloat(deviceDetails?.fromPbat || 0) -
+      parseFloat(deviceDetails?.toPbat || 0);
+
     // Build energy flow object
+    // const energyFlow: any = {
+    //   // Solar (sum of all MPPT inputs)
+    //   PV: sum(deviceDetails?.ACDCInfo?.Pdc),
+
+    //   // Grid (sum of both phases)
+    //   Grid: sum(deviceDetails?.gridCurrpac),
+
+    //   // Battery (discharge - charge)
+    //   Battery:
+    //     parseFloat(deviceDetails?.fromPbat || 0) -
+    //     parseFloat(deviceDetails?.toPbat || 0) +
+    //     " - SOC: " +
+    //     parseFloat(deviceDetails?.SOC || 0) +
+    //     "%",
+
+    //   // Load (total consumption across phases)
+    //   LoadConsumed: sum(deviceDetails?.loadCurrpac),
+
+    //   // Optional but useful
+    //   // SOC: parseFloat(deviceDetails?.SOC || 0),
+
+    //   deviceType: device?.deviceType,
+    // };
+
     const energyFlow: any = {
-      PV: parseFloat(deviceDetails?.ACDCInfo?.Pdc[0] || 0), // First value of Pdc for Solar input power
-      Grid: parseFloat(deviceDetails?.gridCurrpac[1] || 0), // Grid power (currpac array)
-      Battery: parseFloat(deviceDetails?.fromPbat || 0), // Power discharging from the battery
-      LoadConsumed: parseFloat(deviceDetails?.loadCurrpac[1] || 0), // Load power consumption (currpac array)
+      nodes: {
+        PV: sum(deviceDetails?.ACDCInfo?.Pdc),
+
+        Grid: sum(deviceDetails?.gridCurrpac),
+
+        Battery: Math.abs(batteryPower),
+
+        Load: sum(deviceDetails?.loadCurrpac),
+
+        // Generator: sum(deviceDetails?.genCurrpac),
+
+        EPS: sum(deviceDetails?.epsCurrpac),
+
+        Inverter: sum(deviceDetails?.ACDCInfo?.Pac),
+      },
+
+      meta: {
+        batteryDirection: batteryPower > 0 ? "discharge" : "charge",
+        gridDirection:
+          sum(deviceDetails?.gridCurrpac) > 0 ? "import" : "export",
+        SOC: parseFloat(deviceDetails?.SOC || 0),
+      },
+
       deviceType: device?.deviceType,
     };
 
-    // Only include Generator if it's enabled (register 2122 = 1)
+    // Generator (only if enabled)
     if (isGeneratorEnabled) {
-      energyFlow.Generator = parseFloat(deviceDetails?.genCurrpac[1] || 0);
+      energyFlow.nodes.Generator = sum(deviceDetails?.genCurrpac);
     }
 
     // Return filtered and mapped data
@@ -416,6 +608,48 @@ class DeviceService {
     const checkDevice = await DeviceRepo.checkDeviceRepo(sn);
     if (!checkDevice) throw new HttpError("Device not found", "not found", 404);
 
+    // Call external API to delete datalogger
+    const memberID = process.env.MONITOR_ACCOUNT_ID as string;
+    const GoodsID = checkDevice.plant?.AutoId;
+    // User requested to use DSN (Datalogger SN) for DataloggerID parameter
+    // Fallback to SN if DSN is not available
+    // const dataloggerID = checkDevice.dsn || sn;
+
+    // console.log("memberId", memberID);
+    // console.log("groupAutoID", groupAutoID);
+    if (checkDevice.deviceType !== "BATTERY") {
+      if (memberID && sn) {
+        try {
+          const result = await deleteInverterInfo(memberID, sn);
+          if (result && result.status === false) {
+            throw new Error(`External API returned status: ${result.status}`);
+          }
+          logger("Datalogger deleted from external system", result);
+        } catch (error: any) {
+          logger("Error deleting datalogger from external system:", error);
+          throw new HttpError(
+            `Failed to delete device from Power Station: ${error.message}`,
+            "external-api-error",
+            500,
+          );
+        }
+      } else {
+        try {
+          const result = await deleteInverterInfo(memberID, sn);
+          if (result && result.status === false) {
+            throw new Error(`External API returned status: ${result.status}`);
+          }
+          logger("Datalogger deleted from external system", result);
+        } catch (error: any) {
+          logger("Error deleting datalogger from external system:", error);
+          throw new HttpError(
+            `Failed to delete device from Power Station: ${error.message}`,
+            "external-api-error",
+            500,
+          );
+        }
+      }
+    }
     const device = await DeviceRepo.deleteDeviceRepo(userId, sn);
 
     // Log device deletion
@@ -436,25 +670,30 @@ class DeviceService {
   // Read Modbus registers from inverter
   public static readModbusRegistersService = async (
     sn: string,
-    memberId: string,
-    registerList?: string[]
+    registerList: string[],
   ) => {
     try {
-      const { readInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { readInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
+
       const data = await readInverterModbusRegisters(
         sn,
-        memberId,
-        registerList
+        process.env.MONITOR_ACCOUNT_ID as string, // Use email instead of memberId parameter
+        registerList,
       );
+
+      // Check if we got any data
+      if (!data || Object.keys(data.data || {}).length === 0) {
+        logger("Warning: Third-party API returned empty data for device:", sn);
+      }
+
       return data;
     } catch (error: any) {
       logger("Error reading Modbus registers:", error);
       throw new HttpError(
         error.message || "Failed to read Modbus registers",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -464,16 +703,14 @@ class DeviceService {
     sn: string,
     memberId: string,
     registerValues: Record<string, string | number>,
-    user: User
+    user: User,
   ) => {
     try {
-      const { writeInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { writeInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
       const data = await writeInverterModbusRegisters(
         sn,
-        memberId,
-        registerValues
+        registerValues,
       );
       await createLogs({
         userId: user.id,
@@ -495,7 +732,7 @@ class DeviceService {
       throw new HttpError(
         error.message || "Failed to write Modbus registers",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -505,33 +742,34 @@ class DeviceService {
     try {
       const { MODBUS_REGISTER_MAP } = await import("../../helpers/thirdParty");
 
-      // Group registers by section
-      const groupedMap: Record<string, any[]> = {};
+      // Same shape as the read endpoint: { section: { field: {...} } }
+      const grouped: Record<string, Record<string, any>> = {};
 
-      MODBUS_REGISTER_MAP.forEach((item) => {
-        if (!groupedMap[item.section]) {
-          groupedMap[item.section] = [];
-        }
-        groupedMap[item.section].push({
-          register: item.reg,
-          field: item.field,
-          unit: item.unit,
-          readWrite: item.rw,
-          description: `${item.field} (${item.unit})`,
-        });
-      });
+      for (const m of MODBUS_REGISTER_MAP) {
+        if (!grouped[m.section]) grouped[m.section] = {};
+
+        grouped[m.section][m.field] = {
+          value: null, // no device data yet — schema only
+          unit: m.unit ?? "",
+          reg: m.reg,
+          rw: m.rw ?? "RW",
+          raw: null,
+          ...(m.options ? { options: m.options } : {}),
+          ...(m.range ? { range: m.range } : {}),
+        };
+      }
 
       return {
         totalRegisters: MODBUS_REGISTER_MAP.length,
-        sections: groupedMap,
-        // allRegisters: MODBUS_REGISTER_MAP.map((m) => m.reg),
+        sections: Object.keys(grouped), // sidebar order
+        data: grouped,
       };
     } catch (error: any) {
       logger("Error getting Modbus register map:", error);
       throw new HttpError(
         "Failed to get Modbus register map",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -587,31 +825,74 @@ class DeviceService {
     }
   };
 
+  // Process Modbus read callback from vendor
+  public static processModbusReadCallbackService = async (data: any) => {
+    try {
+      logger("📥 Processing Modbus Read Callback:", {
+        ...data,
+        modbusData: "Possibly large dataset - check logs if needed",
+      });
+
+      // TODO: Save this fresh data to DB or emit via WebSocket so frontend can update live
+      // For now, we just log ensuring the connection works
+
+      return { success: true };
+    } catch (error: any) {
+      logger("❌ Error processing Modbus read callback:", error);
+      return { success: false, error: error.message };
+    }
+  };
+
   // Get Complete Generator Data (Settings + Runtime)
   public static getGeneratorStatusService = async (
     sn: string,
-    memberId: string
+    memberId: string,
   ) => {
     try {
-      const { readInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
-      
+      const { readInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
+
       // Read all generator-related registers
       const generatorRegisters = [
         // Settings
-        "2122", "2156", "2157", "2158", "2159", "215A", "215B", "215C", "215D", "215E",
+        "2122",
+        "2156",
+        "2157",
+        "2158",
+        "2159",
+        "215A",
+        "215B",
+        "215C",
+        "215D",
+        "215E",
         // Runtime Data
-        "136A", "136B", "136D", "136F", "1370", "1372", "1374", "1375", "1377",
-        "1379", "137A", "137C",
+        "136A",
+        "136B",
+        "136D",
+        "136F",
+        "1370",
+        "1372",
+        "1374",
+        "1375",
+        "1377",
+        "1379",
+        "137A",
+        "137C",
         // Summary Data
-        "13C4", "13C6", "13C8", "13CA", "13CC", "13CE", "13D0", "13D2"
+        "13C4",
+        "13C6",
+        "13C8",
+        "13CA",
+        "13CC",
+        "13CE",
+        "13D0",
+        "13D2",
       ];
-      
+
       const generatorData = await readInverterModbusRegisters(
         sn,
         memberId,
-        generatorRegisters
+        generatorRegisters,
       );
 
       const settings = generatorData?.data?.["Generator Setting"] || {};
@@ -649,7 +930,10 @@ class DeviceService {
         },
         genPort: {
           value: genPort,
-          description: ["Disable", "Generator Input", "Smart Load", "Inverter Input"][genPort] || "Unknown",
+          description:
+            ["Disable", "Generator Input", "Smart Load", "Inverter Input"][
+              genPort
+            ] || "Unknown",
         },
         genForce: {
           value: genForce,
@@ -682,24 +966,31 @@ class DeviceService {
           phaseL1WattSum: summary?.["Phase L1 watt sum"]?.value ?? 0,
           phaseL2WattSum: summary?.["Phase L2 watt sum"]?.value ?? 0,
           phaseL3WattSum: summary?.["Phase L3 watt sum"]?.value ?? 0,
-          phaseL1ApparentPowerSum: summary?.["Phase L1 apparent power sum"]?.value ?? 0,
-          phaseL2ApparentPowerSum: summary?.["Phase L2 apparent power sum"]?.value ?? 0,
-          phaseL3ApparentPowerSum: summary?.["Phase L3 apparent power sum"]?.value ?? 0,
+          phaseL1ApparentPowerSum:
+            summary?.["Phase L1 apparent power sum"]?.value ?? 0,
+          phaseL2ApparentPowerSum:
+            summary?.["Phase L2 apparent power sum"]?.value ?? 0,
+          phaseL3ApparentPowerSum:
+            summary?.["Phase L3 apparent power sum"]?.value ?? 0,
           todayEnergySum: summary?.["Generator today energy sum"]?.value ?? 0,
           totalEnergySum: summary?.["Generator total energy sum"]?.value ?? 0,
         },
-        status: isEnabled 
-          ? "Generator is ENABLED and operational" 
-          : !isPortGenerator 
-          ? `Generator port not configured (current: ${["Disable", "Generator Input", "Smart Load", "Inverter Input"][genPort]})` 
-          : "Generator is forced OFF",
+        status: isEnabled
+          ? "Generator is ENABLED and operational"
+          : !isPortGenerator
+            ? `Generator port not configured (current: ${
+                ["Disable", "Generator Input", "Smart Load", "Inverter Input"][
+                  genPort
+                ]
+              })`
+            : "Generator is forced OFF",
       };
     } catch (error: any) {
       logger("Error getting generator status:", error);
       throw new HttpError(
         "Failed to get generator status",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -709,26 +1000,25 @@ class DeviceService {
     sn: string,
     memberId: string,
     mode: number, // 0: Auto, 1: On, 2: Off
-    user: User
+    user: User,
   ) => {
     try {
-      const { writeInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { writeInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
 
       // Write to Generator Dry force ON/OFF register (2156)
-      const result = await writeInverterModbusRegisters(
-        sn,
-        memberId,
-        { "2156": mode }
-      );
+      const result = await writeInverterModbusRegisters(sn, {
+        "2156": mode,
+      });
 
       // Log the action
       await createLogs({
         userId: user.id,
         action: "GENERATOR_CONTROL",
         logType: LogType.MODBUS_WRITE_REGISTERS,
-        description: `Generator control set to ${["Auto", "On", "Off"][mode]} for device ${sn}`,
+        description: `Generator control set to ${
+          ["Auto", "On", "Off"][mode]
+        } for device ${sn}`,
         logData: {
           sn,
           memberId,
@@ -742,14 +1032,16 @@ class DeviceService {
         ...result,
         mode,
         modeDescription: ["Auto", "On", "Off"][mode],
-        message: `Generator ${["Auto", "On", "Off"][mode]} command sent. Result will arrive via callback.`,
+        message: `Generator ${
+          ["Auto", "On", "Off"][mode]
+        } command sent. Result will arrive via callback.`,
       };
     } catch (error: any) {
       logger("Error controlling generator:", error);
       throw new HttpError(
         "Failed to control generator",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -768,12 +1060,11 @@ class DeviceService {
       capacity?: number;
       frequency?: number;
     },
-    user: User
+    user: User,
   ) => {
     try {
-      const { writeInverterModbusRegisters } = await import(
-        "../../helpers/thirdParty"
-      );
+      const { writeInverterModbusRegisters } =
+        await import("../../helpers/thirdParty");
 
       // Build register values object
       const registerValues: Record<string, number | string> = {};
@@ -813,8 +1104,7 @@ class DeviceService {
 
       const result = await writeInverterModbusRegisters(
         sn,
-        memberId,
-        registerValues
+        registerValues,
       );
 
       // Log the action
@@ -834,14 +1124,15 @@ class DeviceService {
       return {
         ...result,
         updatedSettings: settings,
-        message: "Generator settings update command sent. Result will arrive via callback.",
+        message:
+          "Generator settings update command sent. Result will arrive via callback.",
       };
     } catch (error: any) {
       logger("Error updating generator settings:", error);
       throw new HttpError(
         "Failed to update generator settings",
         "internal-server-error",
-        500
+        500,
       );
     }
   };
@@ -860,21 +1151,21 @@ class DeviceService {
     sn: string,
     type: string,
     date: string,
-    user: User
+    user: User,
   ) => {
     let device = await DeviceRepo.getDeviceByIdRepo(sn);
     if (!device) throw new HttpError("Device not found", "not found", 404);
     let reportData = await getHybridLine(
       device.sn,
-      device.customer.email,
+      process.env.MONITOR_ACCOUNT_ID as string,
       type,
-      date
+      date,
     );
     if (!reportData)
       throw new HttpError("No report data found", "not found", 404);
     return reportData.map((item: any) => ({
       ...item,
-      sn: device.sn,
+      sn: device!.sn,
     }));
   };
 
@@ -883,8 +1174,18 @@ class DeviceService {
     let device = await DeviceRepo.getDeviceByIdRepo(sn);
     if (!device) throw new HttpError("Device not found", "not found", 404);
 
-    // Get device details from third party
-    let deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
+    // Get device details from third party based on type
+    let deviceDetails: any;
+    if (device.deviceType === "BATTERY") {
+      const batteryData = await PlantServices.getBatteriesOfPlant(
+        device.customer.email,
+        [device.plant.AutoId],
+      );
+      deviceDetails =
+        batteryData.find((b: any) => b.AutoID === device!.sn) || {};
+    } else {
+      deviceDetails = await getDeviceBySN(device.sn, device.customer.email);
+    }
 
     // Fetch weather data if plant location is available
     let weatherData = null;
@@ -892,21 +1193,29 @@ class DeviceService {
       const { getCurrentWeather } = await import("../../helpers/weather");
       weatherData = await getCurrentWeather(
         device.plant.location.latitude,
-        device.plant.location.longitude
+        device.plant.location.longitude,
       );
     }
 
     // Filter and format the response
     let filteredData = {
       deviceId: device.id,
-      deviceName: deviceDetails.GoodsName || "",
+      deviceName: deviceDetails.GoodsName || deviceDetails.deviceName || "",
       serialNumber: deviceDetails.GoodsID || device.sn,
       deviceType: device.deviceType,
-      status: deviceDetails.Light || 0,
-      currentPower: parseFloat(deviceDetails.CurrPac || "0"),
-      todayGeneration: parseFloat(deviceDetails.EToday || "0"),
-      totalGeneration: parseFloat(deviceDetails.ETotal || "0"),
-      totalHours: parseFloat(deviceDetails.Htotal || "0"),
+      status: deviceDetails.Light !== undefined ? deviceDetails.Light : 4, // Default to 4 (OFFLINE)
+      currentPower: parseFloat(
+        deviceDetails.currentPower || deviceDetails.CurrPac || "0",
+      ),
+      todayGeneration: parseFloat(
+        deviceDetails.todayYield || deviceDetails.EToday || "0",
+      ),
+      totalGeneration: parseFloat(
+        deviceDetails.totalYield || deviceDetails.ETotal || "0",
+      ),
+      totalHours: parseFloat(
+        deviceDetails.totalHours || deviceDetails.Htotal || "0",
+      ),
       lastUpdate: deviceDetails.DataTime || null,
       plant: {
         id: device.plant?.id,
@@ -914,10 +1223,154 @@ class DeviceService {
         autoId: device.plant?.AutoId,
       },
       weather: weatherData || {},
+      soc: deviceDetails.soc || 0,
     };
 
     return filteredData;
   };
-}
 
+  // get battery historical graph
+  public static getBatteryHistoricalGraphService = async (
+    sn: string,
+    period: string, // "monthly" or "yearly"
+    dateStr: string, // "YYYY-MM" or "YYYY"
+  ) => {
+    const device = await DeviceRepo.getDeviceByIdRepo(sn);
+    if (!device) throw new HttpError("Device not found", "not found", 404);
+
+    const { prisma } = await import("../../imports");
+
+    if (period === "monthly") {
+      // Expect dateStr like 2026-04
+      const [year, month] = dateStr.split("-").map(Number);
+      const startDate = new Date(Date.UTC(year, month - 1, 1));
+      const endDate = new Date(Date.UTC(year, month, 0, 23, 59, 59, 999));
+
+      const records = await prisma.batteryDailyData.findMany({
+        where: {
+          sn: sn,
+          date: { gte: startDate, lte: endDate },
+        },
+        orderBy: { date: "asc" },
+      });
+
+      // Group by day to ensure all days of month exist
+      const daysInMonth = endDate.getUTCDate();
+      let result = [];
+      for (let day = 1; day <= daysInMonth; day++) {
+        const dayStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+        const record = records.find((r) =>
+          r.date.toISOString().startsWith(dayStr),
+        );
+        result.push({
+          date: dayStr,
+          charge: record?.chargeEnergy || 0,
+          discharge: record?.dischargeEnergy || 0,
+          soc: record?.avgSoc || 0,
+          current: record?.current || 0,
+          voltage: record?.voltage || 0,
+          power: record?.power || 0,
+        });
+      }
+      return result;
+    } else if (period === "yearly") {
+      // Expect dateStr like 2026
+      const year = parseInt(dateStr);
+      const startDate = new Date(Date.UTC(year, 0, 1));
+      const endDate = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
+
+      const records = await prisma.batteryDailyData.findMany({
+        where: {
+          sn: sn,
+          date: { gte: startDate, lte: endDate },
+        },
+      });
+
+      let result = [];
+      for (let month = 1; month <= 12; month++) {
+        const monthStr = `${year}-${String(month).padStart(2, "0")}`;
+        const monthRecords = records.filter(
+          (r) => r.date.getUTCMonth() === month - 1,
+        );
+
+        const sumCharge = monthRecords.reduce(
+          (sum: number, r: any) => sum + r.chargeEnergy,
+          0,
+        );
+        const sumDischarge = monthRecords.reduce(
+          (sum: number, r: any) => sum + r.dischargeEnergy,
+          0,
+        );
+        const avgSoc = monthRecords.length
+          ? monthRecords.reduce((sum: number, r: any) => sum + r.avgSoc, 0) /
+            monthRecords.length
+          : 0;
+        const avgCurrent = monthRecords.length
+          ? monthRecords.reduce((sum: number, r: any) => sum + r.current, 0) /
+            monthRecords.length
+          : 0;
+        const avgVoltage = monthRecords.length
+          ? monthRecords.reduce((sum: number, r: any) => sum + r.voltage, 0) /
+            monthRecords.length
+          : 0;
+        const avgPower = monthRecords.length
+          ? monthRecords.reduce((sum: number, r: any) => sum + r.power, 0) /
+            monthRecords.length
+          : 0;
+
+        result.push({
+          month: monthStr,
+          chargeDailySum: sumCharge,
+          dischargeDailySum: sumDischarge,
+          avgSoc: parseFloat(avgSoc.toFixed(2)),
+          avgCurrent: parseFloat(avgCurrent.toFixed(2)),
+          avgVoltage: parseFloat(avgVoltage.toFixed(2)),
+          avgPower: parseFloat(avgPower.toFixed(2)),
+        });
+      }
+      return result;
+    }
+
+    throw new HttpError(
+      "Invalid period. Must be 'monthly' or 'yearly'",
+      "bad request",
+      400,
+    );
+  };
+
+  // get raw battery details
+  public static getBatteryDetailService = async (sn: string) => {
+    const { getBatteryDeviceData, normalizeBatteryRecord } = await import(
+      "../../helpers/thirdParty"
+    );
+
+    // Fetch the single most recent record. sort = -1 (descending) makes UZ
+    // return the newest reading first, so records[0] is always the latest.
+    const fetchLatestRecord = async (date: string) => {
+      const batteryData = await getBatteryDeviceData(sn, date, 1, 1, -1);
+      const records = batteryData?.result?.records;
+      return Array.isArray(records) && records.length > 0 ? records[0] : null;
+    };
+
+    // UZ groups data per calendar day. Near the UTC day boundary (or if the
+    // battery hasn't reported yet today) today's bucket can be empty, so fall
+    // back to yesterday to still return the most recent actual reading.
+    const toDateString = (d: Date) => d.toISOString().split("T")[0];
+    const today = new Date();
+    const yesterday = new Date(today);
+    yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+
+    const latestRecord =
+      (await fetchLatestRecord(toDateString(today))) ??
+      (await fetchLatestRecord(toDateString(yesterday)));
+
+    if (!latestRecord) {
+      return null;
+    }
+
+    // UZ flips key casing unpredictably — canonicalise so the frontend always
+    // receives the documented field names (payload shape stays identical).
+    return normalizeBatteryRecord(latestRecord);
+  };
+}
 export default DeviceService;

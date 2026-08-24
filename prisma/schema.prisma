@@ -7,7 +7,7 @@ datasource db {
 generator client {
   provider = "prisma-client-js"
   previewFeatures = ["multiSchema"]
-
+  binaryTargets = ["native", "linux-musl-openssl-3.0.x"]
 }
 model Device {
   id        String   @id @default(uuid())
@@ -18,8 +18,10 @@ model Device {
   plantId              String
   plant                Plant                  @relation("plant", fields: [plantId], references: [id], onDelete: Cascade)
   sn                   String                 @unique
+  dsn                  String                 @default("")                
   deviceType           DeviceType
   ThirdPartyDeviceData ThirdPartyDeviceData[]
+  BatteryDailyData     BatteryDailyData[]
 
   @@schema("public")
 }
@@ -71,6 +73,25 @@ enum DeviceStatus {
   STANDBY
   UNKNOWN
 
+  @@schema("public")
+}
+
+model BatteryDailyData {
+  id              Int      @id @default(autoincrement())
+  sn              String
+  device          Device   @relation(fields: [sn], references: [sn], onDelete: Cascade)
+  date            DateTime // Date of the record
+  chargeEnergy    Float    @default(0) // batteryChg or CH_TODAY
+  dischargeEnergy Float    @default(0) // batteryDischg or DH_TODAY
+  avgSoc          Float    @default(0) // soc or SOC_1
+  current         Float?   @default(0) // M_A_TOTAL_1 or current
+  voltage         Float?   @default(0) // M_V_TOTAL_1 or voltage
+  power           Float?   @default(0) // M_POWER_1 or power
+  rawData         Json?    // Stores the entire payload from UZ API
+  createdAt       DateTime @default(now())
+
+  @@unique([sn, date])
+  @@index([sn])
   @@schema("public")
 }
 

@@ -2,3 +2,4 @@
 
 export * from "./validations/index";
 export * from "./thirdParty/index";
+export * from "./batteryDaily";

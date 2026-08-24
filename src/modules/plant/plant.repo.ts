@@ -48,11 +48,11 @@ class PlantRepo {
 
   public static async getChildrenRecursively(
     userId: string,
-    role?: Role | null | ""
+    role?: Role | null | "",
   ): Promise<String[]> {
     // always fetch all children regardless of role
     const children = await prisma.user.findMany({
-      where: { parentId: userId ,IsActive: true},
+      where: { parentId: userId, IsActive: true },
       select: {
         role: true,
         id: true,
@@ -71,7 +71,7 @@ class PlantRepo {
       // recurse for deeper levels
       const childDescendants = await this.getChildrenRecursively(
         child.id,
-        role
+        role,
       );
       allChildren = [...allChildren, ...childDescendants];
     }
@@ -82,11 +82,11 @@ class PlantRepo {
   // Get My and nested plants
   public static async getAllPlants(
     userId: string,
-    userIdsList: string[],
+    userIdsList: string[] | null,
     startCapacity?: number,
     endCapacity?: number,
     latitude?: number,
-    longitude?: number
+    longitude?: number,
   ): Promise<Plant[]> {
     // Get Nested customer's Ids
     // logger("userIdsList", userIdsList);
@@ -95,9 +95,11 @@ class PlantRepo {
 
     const plants = await prisma.plant.findMany({
       where: {
-        customer: {
-          email: { in: userIdsList },
-        },
+        ...(userIdsList && {
+          customer: {
+            email: { in: userIdsList },
+          },
+        }),
         ...(startCapacity && { capacity: { gte: startCapacity } }),
         ...(endCapacity && { capacity: { lte: endCapacity } }),
         location: {
@@ -268,7 +270,7 @@ class PlantRepo {
         plant: true,
       },
     });
-    
+
     if (!batteryDevices || batteryDevices.length === 0) return [];
     return batteryDevices;
   }
@@ -292,7 +294,28 @@ class PlantRepo {
         id: "desc",
       },
     });
+
+    console.log(
+      "getData===================GET ANALYTICS FROM THIRD PARTY",
+      getData,
+    );
     return getData;
+  }
+
+  // Get plants summary for analytics (optimized - no third party calls)
+  public static async getPlantsAnalyticsSummaryRepo(userIds: string[] | null) {
+    const plants = await prisma.plant.findMany({
+      where: {
+        ...(userIds && userIds.length > 0 && { customerId: { in: userIds } }),
+      },
+      select: {
+        id: true,
+        name: true,
+        AutoId: true,
+        capacity: true,
+      },
+    });
+    return plants;
   }
 }
 

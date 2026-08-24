@@ -38,7 +38,7 @@ class NotificationController {
 
   public static getNotificationList = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
-      const { page = 1, pageSize = 10 } = req.query;
+      const { page = 1, pageSize = 30 } = req.query;
 
       const notifications =
         await NotificationServices.getNotificationListService(
@@ -46,6 +46,7 @@ class NotificationController {
           Number(pageSize),
           req.user.id
         );
+        
       if (notifications) {
         return sendResponse(
           res,

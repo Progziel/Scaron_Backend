@@ -21,36 +21,37 @@ import {
 } from "../../utils/helpers";
 import { LogType, Role, User } from "@prisma/client";
 import PlantRepo from "../plant/plant.repo";
+import NotificationServices from "../notification/notification.services";
 
 dotenv.config();
 
 // Helper function to extract device information from request headers
 const getDeviceInfo = (req: any) => {
-  const userAgent = req?.headers?.['user-agent'] || 'Unknown Browser';
-  const ip = req?.ip || req?.connection?.remoteAddress || 'Unknown IP';
-  
+  const userAgent = req?.headers?.["user-agent"] || "Unknown Browser";
+  const ip = req?.ip || req?.connection?.remoteAddress || "Unknown IP";
+
   // Parse user agent to get browser and OS info
-  let browser = 'Unknown Browser';
-  let os = 'Unknown OS';
-  
-  if (userAgent.includes('Chrome')) browser = 'Chrome';
-  else if (userAgent.includes('Firefox')) browser = 'Firefox';
-  else if (userAgent.includes('Safari')) browser = 'Safari';
-  else if (userAgent.includes('Edge')) browser = 'Edge';
-  
-  if (userAgent.includes('Windows')) os = 'Windows';
-  else if (userAgent.includes('Mac')) os = 'macOS';
-  else if (userAgent.includes('Linux')) os = 'Linux';
-  else if (userAgent.includes('Android')) os = 'Android';
-  else if (userAgent.includes('iOS')) os = 'iOS';
-  
+  let browser = "Unknown Browser";
+  let os = "Unknown OS";
+
+  if (userAgent.includes("Chrome")) browser = "Chrome";
+  else if (userAgent.includes("Firefox")) browser = "Firefox";
+  else if (userAgent.includes("Safari")) browser = "Safari";
+  else if (userAgent.includes("Edge")) browser = "Edge";
+
+  if (userAgent.includes("Windows")) os = "Windows";
+  else if (userAgent.includes("Mac")) os = "macOS";
+  else if (userAgent.includes("Linux")) os = "Linux";
+  else if (userAgent.includes("Android")) os = "Android";
+  else if (userAgent.includes("iOS")) os = "iOS";
+
   return {
     browser,
     os,
     userAgent,
     ip,
     deviceInfo: `${browser} on ${os}`,
-    location: 'Unknown Location' // Could be enhanced with IP geolocation
+    location: "Unknown Location", // Could be enhanced with IP geolocation
   };
 };
 
@@ -58,7 +59,7 @@ class AuthServices {
   /**==============================  Register New User  ============================== */
   public static registerService = async (
     payload: registerInterface,
-    reqUser: any
+    reqUser: any,
   ) => {
     let alreadyExists = await AuthRepo.checkEmailExists(payload.email);
     if (alreadyExists) throw HttpError.alreadyExists("Email");
@@ -66,28 +67,28 @@ class AuthServices {
       throw HttpError.forbidden("You don't have permission to create user");
     }
     // Create new Monitor User on CloudInverters Platform
-    if (payload.role == "CUSTOMER") {
-      logger(
-        "\n\n==== Registering monitor user on CloudInverters platform ====\n\n"
-      );
+    // if (payload.role == "CUSTOMER") {
+    // logger(
+    //   "\n\n==== Registering monitor user on CloudInverters platform ====\n\n"
+    // );
 
-      const registrationResponse = await registerMonitorUser(
-        payload.email,
-        process.env.MONITOR_ACCOUNT_PASSWORD as string,
-        process.env.MONITOR_ACCOUNT_PASSWORD as string
-      );
-      // logger("registrationResponse", registrationResponse);
+    // const registrationResponse = await registerMonitorUser(
+    //   payload.email,
+    //   process.env.MONITOR_ACCOUNT_PASSWORD as string,
+    //   process.env.MONITOR_ACCOUNT_PASSWORD as string
+    // );
+    // logger("registrationResponse", registrationResponse);
 
-      if (!registrationResponse.status) {
-        throw HttpError.internalServerError(
-          registrationResponse.message || "Failed to register monitor user"
-        );
-      }
-    }
+    // if (!registrationResponse.status) {
+    //   throw HttpError.internalServerError(
+    //     registrationResponse.message || "Failed to register monitor user"
+    //   );
+    // }
+    // }
 
     payload.password = await encryptPass(payload.password);
     const user = await AuthRepo.registerRepo(payload);
-    
+
     // Create activity log for user registration
     if (reqUser) {
       await createLogs({
@@ -103,14 +104,15 @@ class AuthServices {
         },
       });
     }
-    
+
     return user;
   };
 
   /**==============================  Login User  ============================== */
   public static loginService = async (payload: loginInterface, req?: any) => {
     const user = await AuthRepo.findByEmail(payload.email);
-    if (!user || !user.password || !user.IsActive) throw HttpError.notFound("User not found");
+    if (!user || !user.password || !user.IsActive)
+      throw HttpError.notFound("User not found");
 
     const isMatch = await comparePass(payload.password, user.password);
     if (!isMatch) throw HttpError.unauthorized("Invalid credentials");
@@ -141,17 +143,19 @@ class AuthServices {
 
     await AuthRepo.updateRefreshToken(user.id, refreshToken);
     let abstract = getUserData(user);
-    
+
     // Extract device information from request
-    const deviceInfo = req ? getDeviceInfo(req) : {
-      deviceInfo: 'Unknown Device',
-      browser: 'Unknown Browser',
-      os: 'Unknown OS',
-      userAgent: 'Unknown User Agent',
-      ip: 'Unknown IP',
-      location: 'Unknown Location'
-    };
-    
+    const deviceInfo = req
+      ? getDeviceInfo(req)
+      : {
+          deviceInfo: "Unknown Device",
+          browser: "Unknown Browser",
+          os: "Unknown OS",
+          userAgent: "Unknown User Agent",
+          ip: "Unknown IP",
+          location: "Unknown Location",
+        };
+
     await createLogs({
       userId: user.id,
       action: "Login",
@@ -164,6 +168,18 @@ class AuthServices {
         location: deviceInfo.location,
       },
     });
+
+    // Notify upstream hierarchy (installer/parent) quietly
+    if (user.role === "CUSTOMER" && user.parentId) {
+      // Intentionally not awaiting this to avoid slowing down the login response
+      NotificationServices.sendPushNotificationService(
+        "Customer Login Alert",
+        `Customer ${user.fullName || user.email} just logged into the system.`,
+        user.parentId,
+        "LOGIN"
+      ).catch(err => logger("Error sending hierarchy login notification:", err));
+    }
+
     return { accessToken, refreshToken, ...abstract };
   };
 
@@ -201,7 +217,7 @@ class AuthServices {
   public static verifyOtpService = async (
     email: string,
     otp: number,
-    TFA: boolean
+    TFA: boolean,
   ) => {
     const user = await AuthRepo.findByEmail(email);
     if (!user) throw HttpError.notFound("User not found");
@@ -249,7 +265,7 @@ class AuthServices {
   public static changePasswordService = async (
     userId: string,
     oldPassword: string,
-    newPassword: string
+    newPassword: string,
   ) => {
     const user = await AuthRepo.findByEmail(userId);
     if (!user || !user.password) throw HttpError.notFound("User not found");
@@ -297,9 +313,9 @@ class AuthServices {
   public static updateUserService = async (payload: any) => {
     const user = await AuthRepo.findById(payload.userId);
     if (!user) throw HttpError.notFound("User not found");
-    
+
     const updatedUser = await AuthRepo.updateUser(payload);
-    
+
     // Log user update
     await createLogs({
       userId: payload.userId,
@@ -307,11 +323,11 @@ class AuthServices {
       logType: LogType.USER,
       description: `User profile updated for ${user.email}`,
       logData: {
-        updatedFields: Object.keys(payload).filter(key => key !== 'userId'),
+        updatedFields: Object.keys(payload).filter((key) => key !== "userId"),
         userId: payload.userId,
       },
     });
-    
+
     return updatedUser;
   };
 
@@ -349,24 +365,30 @@ class AuthServices {
     let plantsCapacity = plantList
       .map((p) => p.capacity)
       .reduce((a, b) => a + b, 0);
-    // total device
-    let deviceCount = plantList.map((p: any) => p.device).length;
+    
+      // total device
+    let deviceCount = plantList.map((p: any) => p.device).flat().length;
+
     return {
       usersCount: users.length || 0,
-      totalCapacity: plantsCapacity || 0,
+      totalCapacity: `${plantsCapacity || 0} kWp`,
       totalDevice: deviceCount || 0,
       totalPlant: plantList.length || 0,
-      subAdminCount: users.filter((user: any) => user.role === "SUB_ADMIN").length || 0,
-      distributorCount: users.filter((user: any) => user.role === "DISTRIBUTOR").length || 0,
-      installerCount: users.filter((user: any) => user.role === "INSTALLER").length || 0,
-      customerCount: users.filter((user: any) => user.role === "CUSTOMER").length || 0,
+      subAdminCount:
+        users.filter((user: any) => user.role === "SUB_ADMIN").length || 0,
+      distributorCount:
+        users.filter((user: any) => user.role === "DISTRIBUTOR").length || 0,
+      installerCount:
+        users.filter((user: any) => user.role === "INSTALLER").length || 0,
+      customerCount:
+        users.filter((user: any) => user.role === "CUSTOMER").length || 0,
     };
   };
 
   /**==============================  Logout All Devices  ============================== */
   public static logoutAllDevicesService = async (userId: string) => {
     await AuthRepo.logoutAllDevices(userId);
-    
+
     // Create activity log
     await createLogs({
       userId,
@@ -381,39 +403,45 @@ class AuthServices {
   /**==============================  Get Active Sessions  ============================== */
   public static getActiveSessionsService = async (userId: string) => {
     const sessions = await AuthRepo.getActiveSessions(userId);
-    
+
     return {
       sessions,
       totalSessions: sessions.length,
-      message: "Active sessions retrieved successfully"
+      message: "Active sessions retrieved successfully",
     };
   };
 
   /**==============================  Logout Single Device  ============================== */
   public static logoutSingleDeviceService = async (
-    userId: string, 
-    refreshToken: string, 
+    userId: string,
+    refreshToken: string,
     clearFcmToken: boolean = false,
-    req?: any
+    req?: any,
   ) => {
-    const result = await AuthRepo.logoutSingleDevice(userId, refreshToken, clearFcmToken);
-    
+    const result = await AuthRepo.logoutSingleDevice(
+      userId,
+      refreshToken,
+      clearFcmToken,
+    );
+
     // Extract device information from request
-    const deviceInfo = req ? getDeviceInfo(req) : {
-      deviceInfo: 'Unknown Device',
-      browser: 'Unknown Browser',
-      os: 'Unknown OS',
-      userAgent: 'Unknown User Agent',
-      ip: 'Unknown IP',
-      location: 'Unknown Location'
-    };
-    
+    const deviceInfo = req
+      ? getDeviceInfo(req)
+      : {
+          deviceInfo: "Unknown Device",
+          browser: "Unknown Browser",
+          os: "Unknown OS",
+          userAgent: "Unknown User Agent",
+          ip: "Unknown IP",
+          location: "Unknown Location",
+        };
+
     // Create activity log
     await createLogs({
       userId,
       action: "Logout Single Device",
       logType: LogType.USER,
-      description: `User logged out from ${deviceInfo.deviceInfo} (${deviceInfo.ip})${clearFcmToken ? ' - FCM Token Cleared' : ''}`,
+      description: `User logged out from ${deviceInfo.deviceInfo} (${deviceInfo.ip})${clearFcmToken ? " - FCM Token Cleared" : ""}`,
       logData: {
         deviceInfo: deviceInfo.deviceInfo,
         ip: deviceInfo.ip,

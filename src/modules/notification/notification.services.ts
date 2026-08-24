@@ -1,5 +1,12 @@
 import { LogType, User } from "@prisma/client";
-import { HttpError, logger, dotenv, prisma, plantsAlertById } from "../../imports";
+import {
+  HttpError,
+  logger,
+  dotenv,
+  prisma,
+  plantsAlertById,
+  inverterAlertById,
+} from "../../imports";
 import NotificationRepo from "./notification.repo";
 import PlantServices from "./../plant/plant.services";
 import { sendPushNotification } from "../../utils/notification";
@@ -11,52 +18,85 @@ dotenv.config();
 class NotificationService {
   public static async getPlantsAlerts(
     user: User,
-    search: string | undefined
+    search: string | undefined,
   ): Promise<any> {
     // get Plant list of a user
     const plantsList: any = await PlantServices.getAllPlants(
       user.id,
       "",
       1,
-      1000
+      1000,
     );
 
     const alerts: any = await Promise.all(
       plantsList.plants.map(async (plant: any) => {
         let plantAlert = await plantsAlertById(
           plant.AutoID,
-          plant.CustomerEmail
-          // "240260",
-          // "progziel01"
+          process.env.MONITOR_ACCOUNT_ID as string,
         );
+        let inverterAlert = await inverterAlertById(
+          plant.AutoID,
+          process.env.MONITOR_ACCOUNT_ID as string,
+        );
+
+        let combinedInfoError: any[] = [];
+        let combinedTotal = 0;
+
         if (
           plantAlert &&
           plantAlert.infoerror &&
-          plantAlert.infoerror.length > 0
+          Array.isArray(plantAlert.infoerror)
         ) {
-          plantAlert.infoerror = plantAlert.infoerror.map((alert: any) => ({
+          combinedInfoError = combinedInfoError.concat(plantAlert.infoerror);
+          combinedTotal +=
+            parseInt(plantAlert.total_error_num || "0") ||
+            plantAlert.infoerror.length;
+        }
+
+        if (
+          inverterAlert &&
+          inverterAlert.infoerror &&
+          Array.isArray(inverterAlert.infoerror)
+        ) {
+          combinedInfoError = combinedInfoError.concat(inverterAlert.infoerror);
+          combinedTotal +=
+            parseInt(inverterAlert.total_error_num || "0") ||
+            inverterAlert.infoerror.length;
+        }
+
+        if (combinedInfoError.length > 0) {
+          combinedInfoError = combinedInfoError.map((alert: any) => ({
             ...alert,
             plantName: plant.name,
             plantId: plant.id,
             plantProfile: plant.plantProfile,
           }));
-          return plantAlert;
+          return {
+            ...plantAlert,
+            total_error_num: combinedTotal.toString(),
+            infoerror: combinedInfoError,
+          };
         }
-        return plantAlert;
-      })
+
+        return plantAlert || { total_error_num: "0", infoerror: [] };
+      }),
     );
-// logger("Alerts:", alerts);
+    // logger("Alerts:", alerts);
 
-let totalCriticalNum = alerts.flatMap((a: any) => a.infoerror)
-  .filter((e: any) => e?.status == "1").length;
+    let totalCriticalNum = alerts
+      .flatMap((a: any) => a.infoerror)
+      .filter((e: any) => e?.status == "1").length;
 
-let totalResolvedNum = alerts.flatMap(( a: any)=> a.infoerror)
-  .filter(( e: any) => e?.status != "1").length;
+    let totalResolvedNum = alerts
+      .flatMap((a: any) => a.infoerror)
+      .filter((e: any) => e?.status != "1").length;
 
-  let total_error_num = alerts.reduce(
-    (sum: number, alert: any) => sum + alert?.total_error_num,
-    0
-  );
+    // let total_error_num = alerts.reduce(
+    //   (sum: number, alert: any) => sum + alert?.total_error_num,
+    //   0
+    // );
+
+    let total_error_num = totalResolvedNum + totalCriticalNum;
 
     if (search && alerts.length > 0) {
       // filter alerts based on search term in plantName or infoerror messages
@@ -64,15 +104,17 @@ let totalResolvedNum = alerts.flatMap(( a: any)=> a.infoerror)
         alert?.infoerror.some(
           (a: any) =>
             a.plantName.toLowerCase().includes(search.toLowerCase()) ||
-            a.ModelName.toLowerCase().includes(search.toLowerCase())
-        )
+            a.ModelName.toLowerCase().includes(search.toLowerCase()),
+        ),
       );
       return {
-         totalResolvedNum,
-      totalCriticalNum,
-      total_error_num,
-      infoerror: data.flatMap((alert: any) => alert.infoerror).filter(Boolean),
-      }
+        totalResolvedNum,
+        totalCriticalNum,
+        total_error_num,
+        infoerror: data
+          .flatMap((alert: any) => alert.infoerror)
+          .filter(Boolean),
+      };
     }
     // Calculate sum of all infoerror lengths (total number of errors)
     const infoerror = alerts
@@ -93,19 +135,33 @@ let totalResolvedNum = alerts.flatMap(( a: any)=> a.infoerror)
   public static async sendPushNotificationService(
     title: string,
     body: string,
-    userId: string
+    userId: string,
+    type?: "DEVICE" | "LOGIN" | "FIRMWARE"
   ) {
+    // Check notification preferences
+    if (type) {
+      const preferences = await NotificationRepo.getNotificationPreferenceRepo(userId);
+      if (preferences) {
+        if (type === "DEVICE" && !preferences.allowDeviceAlerts) return;
+        if (type === "LOGIN" && !preferences.allowLoginAlerts) return;
+        if (type === "FIRMWARE" && !preferences.allowFirmwareAlerts) return;
+      }
+    }
+
     // fetch fcmToken from db
     const fcmToken = await AuthRepo.getFcmTokenByUserId(userId);
     logger("FCM Token:", fcmToken);
-    // send notification
-    await sendPushNotification(fcmToken, title, body);
+    
+    // send notification if token exists
+    if (fcmToken) {
+      await sendPushNotification(fcmToken, title, body);
+    }
     await NotificationRepo.createNotificationRepo({
       title,
       message: body,
       userId,
     });
-    
+
     // Log notification sent
     await createLogs({
       userId: userId,
@@ -118,31 +174,32 @@ let totalResolvedNum = alerts.flatMap(( a: any)=> a.infoerror)
         recipientUserId: userId,
       },
     });
-    
+
     return;
   }
 
   public static async getNotificationListService(
     page: number,
     pageSize: number,
-    userId: string
+    userId: string,
   ) {
     // get user list under user id
     let userIds: any = await AuthRepo.getChildrenRecursively(userId);
-    userIds = userIds.map((user: any) => user.id);
+    userIds = userIds.map((u: any) => u.id);
     userIds.push(userId); // include self userId
-    const notifications = await NotificationRepo.getNotificationListRepo(
+
+    const notificationsData = await NotificationRepo.getNotificationListRepo(
       page,
       pageSize,
-      userIds
+      userIds,
     );
-    return notifications;
+
+    return notificationsData;
   }
 
   public static async getNotificationPreferenceService(userId: string) {
-    const preferences = await NotificationRepo.getNotificationPreferenceRepo(
-      userId
-    );
+    const preferences =
+      await NotificationRepo.getNotificationPreferenceRepo(userId);
     return preferences;
   }
   public static async updateNotificationPreferenceService(
@@ -151,14 +208,14 @@ let totalResolvedNum = alerts.flatMap(( a: any)=> a.infoerror)
       allowDeviceAlerts: boolean;
       allowFirmwareAlerts: boolean;
       allowLoginAlerts: boolean;
-    }
+    },
   ) {
     const updatedPreferences =
       await NotificationRepo.updateNotificationPreferenceRepo(
         userId,
-        preferences
+        preferences,
       );
-    
+
     // Log notification preference update
     await createLogs({
       userId: userId,
@@ -169,25 +226,28 @@ let totalResolvedNum = alerts.flatMap(( a: any)=> a.infoerror)
         preferences,
       },
     });
-    
+
     return updatedPreferences;
   }
 
   // Get Alerts Summary for Inverters and Batteries
   public static async getAlertsSummaryService(
     userId: string,
-    period: "daily" | "weekly" | "monthly" | "yearly" = "monthly"
+    period: "daily" | "weekly" | "monthly" | "yearly" = "monthly",
   ): Promise<any> {
     try {
       // Get all child users recursively
-      const userIdsList: any = await PlantRepo.getChildrenRecursively(userId, "");
+      const userIdsList: any = await PlantRepo.getChildrenRecursively(
+        userId,
+        "",
+      );
       const userIds = userIdsList.map((child: any) => child.id);
       userIds.push(userId); // Include self
 
       // Calculate date range based on period
       const now = new Date();
       let startDate = new Date();
-      
+
       switch (period) {
         case "daily":
           startDate.setHours(0, 0, 0, 0);
@@ -244,7 +304,7 @@ let totalResolvedNum = alerts.flatMap(( a: any)=> a.infoerror)
       throw new HttpError(
         "Failed to fetch alerts summary",
         "internal-server-error",
-        500
+        500,
       );
     }
   }

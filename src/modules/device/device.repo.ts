@@ -17,10 +17,17 @@ class DeviceRepo {
     deviceType: DeviceType,
     sn: string,
     plantId: string,
-    customerId: string
+    customerId: string,
+    dsn?: string
   ) {
     const device = await prisma.device.create({
-      data: { deviceType, sn, plantId, customerId },
+      data: {
+        deviceType,
+        sn,
+        plantId,
+        customerId,
+        dsn: deviceType === "INVERTER" ? dsn : "",
+      },
     });
     return device;
   }
@@ -149,7 +156,16 @@ class DeviceRepo {
   // Get Device List By Plant's AutoId
   public static async getDeviceListByPlantAutoIdRepo(plantAutoId: string) {
     const deviceList = await prisma.device.findMany({
-      where: { plantId: plantAutoId, deviceType: "INVERTER" },
+      where: {
+        plant: {
+          AutoId: plantAutoId,
+        },
+        deviceType: "INVERTER",
+      },
+      include: {
+        customer: true,
+        plant: true,
+      },
     });
     if (!deviceList || deviceList.length === 0) return [];
     return deviceList;

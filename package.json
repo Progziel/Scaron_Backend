@@ -12,7 +12,8 @@
     "build:schema": "ts-node prisma/build-schema.ts",
     "st": "prisma studio",
     "gen": "npm run build:schema && prisma generate",
-    "mig": "prisma migrate dev"
+    "mig": "prisma migrate dev",
+    "backfill:battery": "ts-node src/scripts/backfillBatteryDailyData.ts"
   },
   "keywords": [],
   "author": "",

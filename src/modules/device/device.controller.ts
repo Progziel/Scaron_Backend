@@ -18,27 +18,43 @@ class DeviceController {
   // Add New Device
   public static addDevice = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
-      const { deviceType, sn, plantId } = req.body;
+      const { deviceType, sn, plantId, dsn } = req.body;
       let user = req.user;
-      if (!deviceType || !sn || !plantId)
+      if (
+        !deviceType ||
+        !sn ||
+        !plantId ||
+        (deviceType === "INVERTER" && !dsn)
+      ) {
         return next(HttpError.missingParameters("All fields are required! "));
-      const device :any = await DeviceServices.addDeviceService(
+      }
+
+      const device: any = await DeviceServices.addDeviceService(
         deviceType,
         sn,
         plantId,
-        user
+        user,
+        dsn,
       );
-      if (device) {
+
+      if (!device) {
         return sendResponse(
           res,
-          201,
-          "Device added successfully",
-          device,
-          "success"
+          409,
+          "Failed to bind device to plant on cloud platform",
+          [],
+          "failed",
         );
       }
-      return sendResponse(res, 409, "Failed to bind device to plant on cloud platform", [], "failed");
-    }
+
+      return sendResponse(
+        res,
+        201,
+        "Device added successfully",
+        device,
+        "success",
+      );
+    },
   );
   // Get Device By Sn
   public static checkDevice = asyncHandler(
@@ -53,7 +69,7 @@ class DeviceController {
           200,
           "Device Already Exists",
           { data: [] },
-          "success"
+          "success",
         );
       }
       return sendResponse(
@@ -61,9 +77,9 @@ class DeviceController {
         200,
         "Device not found",
         { data: [] },
-        "success"
+        "success",
       );
-    }
+    },
   );
   // Get All Devices for home page
   public static getAllDeviceList = asyncHandler(
@@ -79,18 +95,20 @@ class DeviceController {
       } = req.query;
       if (!userId)
         return next(HttpError.missingParameters("User Id is required! "));
+
       const device: any = await DeviceServices.getAllDeviceListService(
         userId as string,
         deviceType as DeviceType | "All",
         status as string,
         Number(page),
         Number(pageSize),
-        search as string
+        search as string,
       );
+
       if (device) {
         return sendResponse(res, 200, "Device List", device, "success");
       }
-    }
+    },
   );
   // Get device by Id
   public static getDeviceBySn = asyncHandler(
@@ -100,21 +118,27 @@ class DeviceController {
 
       const device: any = await DeviceServices.getDeviceBySnService(
         user,
-        sn as string
+        sn as string,
       );
+
       const deviceOverview: any = await DeviceServices.deviceOverviewService(
-        sn as string
+        sn as string,
       );
+
       if (device) {
         return sendResponse(
           res,
           200,
           "Device List",
-          { ...device, deviceOverview },
-          "success"
+          {
+            ...device,
+            currentDate: new Date().toLocaleTimeString(),
+            deviceOverview,
+          },
+          "success",
         );
       }
-    }
+    },
   );
   // Get Device Details
   public static getDeviceDetail = asyncHandler(
@@ -125,14 +149,14 @@ class DeviceController {
         return next(HttpError.missingParameters("Serial Number is required! "));
       const device: any = await DeviceServices.getFlowDiagramService(
         user,
-        sn as string
+        sn as string,
       );
 
       if (device) {
         return sendResponse(res, 200, "Device data", device, "success");
       }
       return sendResponse(res, 200, "Device data", [], "success");
-    }
+    },
   );
   // Get Flow Diagram
   public static getFlowDiagram = asyncHandler(
@@ -141,10 +165,12 @@ class DeviceController {
       const { sn } = req.query;
       if (!sn)
         return next(HttpError.missingParameters("Serial Number is required! "));
+
       const device: any = await DeviceServices.getFlowDiagramService(
         user,
-        sn as string
+        sn as string,
       );
+
       let type = device.deviceType;
       delete device.deviceType;
 
@@ -159,10 +185,13 @@ class DeviceController {
             deviceType: key,
           })),
         };
+
+        // console.log("Flow Diagram data", data);
+
         return sendResponse(res, 200, "Flow Diagram data", data, "success");
       }
       return sendResponse(res, 200, "Flow Diagram data", [], "success");
-    }
+    },
   );
 
   // Upload Firmware
@@ -180,21 +209,20 @@ class DeviceController {
       if (device) {
         return sendResponse(res, 200, "Firmware uploaded", device, "success");
       }
-    }
+    },
   );
 
   // Get Firmware List
   public static getFirmwareList = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const userId = req.user.id;
-      const firmwareList: any = await DeviceServices.getFirmwareListService(
-        userId
-      );
+      const firmwareList: any =
+        await DeviceServices.getFirmwareListService(userId);
       if (firmwareList) {
         return sendResponse(res, 200, "Firmware List", firmwareList, "success");
       }
       return sendResponse(res, 200, "No Firmware Found", [], "success");
-    }
+    },
   );
 
   // Delete device
@@ -202,24 +230,27 @@ class DeviceController {
     async (req: Request, res: Response, next: NextFunction) => {
       const userId = req.user.id;
       const { sn } = req.query;
-      if (!sn)
+      if (!sn) {
         return next(HttpError.missingParameters("Serial Number is required! "));
+      }
+
       const device: any = await DeviceServices.deleteDeviceService(
         userId,
-        sn as string
+        sn as string,
       );
+
       if (device) {
         return sendResponse(res, 200, "Device deleted", device, "success");
       }
-    }
+    },
   );
 
   // Read Modbus Registers from Inverter
   public static readModbusRegisters = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const user = req.user;
-      const { sn, memberId } = req.params;
-      const { registers } = req.query; // Optional: comma-separated list of specific registers
+      const { sn } = req.params;
+      const { registers } = req.query;
 
       if (!sn) {
         return next(HttpError.missingParameters("Serial Number is required!"));
@@ -228,21 +259,37 @@ class DeviceController {
       // Parse custom register list if provided
       const registerList = registers
         ? (registers as string).split(",").map((r) => r.trim())
-        : undefined;
+        : [];
+
+      if(registerList.length == 0){
+        return next(HttpError.missingParameters("Registers are required!"));
+      }
 
       const data = await DeviceServices.readModbusRegistersService(
         sn,
-        memberId as string,
-        registerList
+        registerList,
       );
 
       if (data) {
+        // Check if we actually got any register data
+        const hasData = data.data && Object.keys(data.data).length > 0;
+
+        if (!hasData) {
+          return sendResponse(
+            res,
+            200,
+            "Device found but no register data available. Device may be offline or not responding to Modbus commands.",
+            data,
+            "warning",
+          );
+        }
+
         return sendResponse(
           res,
           200,
           "Modbus registers read successfully",
           data,
-          "success"
+          "success",
         );
       }
 
@@ -251,16 +298,16 @@ class DeviceController {
         200,
         "Failed to read Modbus registers",
         {},
-        "failed"
+        "failed",
       );
-    }
+    },
   );
 
   // Write Modbus Registers to Inverter
   public static writeModbusRegisters = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
       const user = req.user;
-      const { sn, memberId } = req.params;
+      const { sn } = req.params;
       const { registers } = req.body; // Object with register: value pairs
 
       if (!sn) {
@@ -270,16 +317,16 @@ class DeviceController {
       if (!registers || typeof registers !== "object") {
         return next(
           HttpError.badRequest(
-            "Registers object is required with format { register: value }"
-          )
+            "Registers object is required with format { register: value }",
+          ),
         );
       }
 
       const data = await DeviceServices.writeModbusRegistersService(
         sn,
-        memberId as string,
+        process.env.MONITOR_ACCOUNT_ID as string,
         registers,
-        user
+        user,
       );
 
       if (data) {
@@ -288,7 +335,7 @@ class DeviceController {
           200,
           "Modbus registers written successfully",
           data,
-          "success"
+          "success",
         );
       }
 
@@ -297,9 +344,45 @@ class DeviceController {
         200,
         "Failed to write Modbus registers",
         {},
-        "failed"
+        "failed",
       );
-    }
+    },
+  );
+
+  // Callback endpoint for write operation results
+  public static modbusCallback = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      res.status(200).send("success");
+      try {
+        const { GoodsID, operate, modbusInfo, SystemTime } = req.body;
+
+        // 🔓 release the lock
+        const { clearPending } = await import("../../utils/modbus-pending");
+        const cmd = clearPending(GoodsID);
+
+        const info =
+          typeof modbusInfo === "string" ? JSON.parse(modbusInfo) : modbusInfo;
+
+        logger("📩 CALLBACK", {
+          sn: GoodsID,
+          operate,
+          time: SystemTime,
+          results: info,
+          roundTripSec: cmd
+            ? ((Date.now() - cmd.sentAt) / 1000).toFixed(1)
+            : "unknown",
+        });
+
+        for (const [reg, code] of Object.entries(info ?? {})) {
+          const ok = String(code) === "1";
+          logger(
+            `   ${ok ? "✅" : "❌"} 0x${reg} → ${ok ? "SUCCESS" : "FAIL"}`,
+          );
+        }
+      } catch (err) {
+        logger("Callback parse error:", err);
+      }
+    },
   );
 
   // Get Available Modbus Register Map
@@ -312,9 +395,9 @@ class DeviceController {
         200,
         "Modbus register map retrieved successfully",
         registerMap,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   // Callback endpoint for write operation results
@@ -340,7 +423,20 @@ class DeviceController {
 
       // IMPORTANT: Vendor requires lowercase "success" string response
       res.status(200).send("success");
-    }
+    },
+  );
+
+  // Callback endpoint for read operation results
+  public static modbusReadCallback = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      logger("📨 Modbus Read Callback Received full body:", req.body);
+
+      // Process the callback result
+      await DeviceServices.processModbusReadCallbackService(req.body);
+
+      // IMPORTANT: Vendor requires lowercase "success" string response
+      res.status(200).send("success");
+    },
   );
 
   // Get Generator Status
@@ -355,7 +451,7 @@ class DeviceController {
 
       const status = await DeviceServices.getGeneratorStatusService(
         sn,
-        memberId as string
+        memberId as string,
       );
 
       return sendResponse(
@@ -363,9 +459,9 @@ class DeviceController {
         200,
         "Generator status retrieved successfully",
         status,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   // Control Generator (ON/OFF/AUTO)
@@ -381,7 +477,7 @@ class DeviceController {
 
       if (mode === undefined || ![0, 1, 2].includes(Number(mode))) {
         return next(
-          HttpError.badRequest("Mode must be 0 (Auto), 1 (On), or 2 (Off)")
+          HttpError.badRequest("Mode must be 0 (Auto), 1 (On), or 2 (Off)"),
         );
       }
 
@@ -389,7 +485,7 @@ class DeviceController {
         sn,
         memberId as string,
         Number(mode),
-        user
+        user,
       );
 
       return sendResponse(
@@ -397,9 +493,9 @@ class DeviceController {
         200,
         `Generator control command sent (mode=${mode})`,
         result,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   // Update Generator Settings
@@ -414,14 +510,16 @@ class DeviceController {
       }
 
       if (!settings || Object.keys(settings).length === 0) {
-        return next(HttpError.badRequest("At least one setting must be provided"));
+        return next(
+          HttpError.badRequest("At least one setting must be provided"),
+        );
       }
 
       const result = await DeviceServices.updateGeneratorSettingsService(
         sn,
         memberId as string,
         settings,
-        user
+        user,
       );
 
       return sendResponse(
@@ -429,9 +527,9 @@ class DeviceController {
         200,
         "Generator settings update command sent",
         result,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   // Get SN List
@@ -442,7 +540,7 @@ class DeviceController {
       if (snList) {
         return sendResponse(res, 200, "SN List Of Devices", snList, "success");
       }
-    }
+    },
   );
 
   // Device Report
@@ -456,12 +554,12 @@ class DeviceController {
         sn,
         type,
         date,
-        user
+        user,
       );
       if (deviceReport) {
         return sendResponse(res, 200, "Device Report", deviceReport, "success");
       }
-    }
+    },
   );
 
   // Device Report Export (CSV/Excel)
@@ -478,7 +576,7 @@ class DeviceController {
 
       if (!["csv", "excel"].includes(format.toLowerCase())) {
         return next(
-          HttpError.badRequest("Format must be either 'csv' or 'excel'")
+          HttpError.badRequest("Format must be either 'csv' or 'excel'"),
         );
       }
 
@@ -487,15 +585,22 @@ class DeviceController {
           sn as string,
           type as string,
           date as string,
-          user
+          user,
         );
 
-        if (!deviceReport || !Array.isArray(deviceReport) || deviceReport.length === 0) {
+        if (
+          !deviceReport ||
+          !Array.isArray(deviceReport) ||
+          deviceReport.length === 0
+        ) {
           return next(HttpError.notFound("No report data found"));
         }
 
         // Generate filename with timestamp
-        const timestamp = new Date().toISOString().replace(/[:.]/g, "-").split("T")[0];
+        const timestamp = new Date()
+          .toISOString()
+          .replace(/[:.]/g, "-")
+          .split("T")[0];
         const filename = `device-report-${sn}-${timestamp}`;
 
         if (format.toLowerCase() === "csv") {
@@ -508,7 +613,7 @@ class DeviceController {
               if (value === null || value === undefined) return "";
               if (typeof value === "object") return JSON.stringify(value);
               return String(value);
-            })
+            }),
           );
 
           const csvData = stringify([headers, ...rows], {
@@ -519,7 +624,7 @@ class DeviceController {
           res.setHeader("Content-Type", "text/csv");
           res.setHeader(
             "Content-Disposition",
-            `attachment; filename="${filename}.csv"`
+            `attachment; filename="${filename}.csv"`,
           );
           return res.send(csvData);
         } else {
@@ -529,7 +634,7 @@ class DeviceController {
 
           // Get headers from first row
           const headers = Object.keys(deviceReport[0]);
-          
+
           // Format headers with proper capitalization
           const formattedHeaders = headers.map((header) => {
             return header
@@ -581,11 +686,11 @@ class DeviceController {
           // Set response headers
           res.setHeader(
             "Content-Type",
-            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           );
           res.setHeader(
             "Content-Disposition",
-            `attachment; filename="${filename}.xlsx"`
+            `attachment; filename="${filename}.xlsx"`,
           );
 
           // Write to response
@@ -596,11 +701,11 @@ class DeviceController {
         logger("Error exporting device report:", error);
         return next(
           HttpError.internalServerError(
-            error.message || "Failed to export device report"
-          )
+            error.message || "Failed to export device report",
+          ),
         );
       }
-    }
+    },
   );
 
   // get device overview
@@ -611,13 +716,60 @@ class DeviceController {
       if (!sn)
         return next(HttpError.missingParameters("Serial Number is required! "));
       const device: any = await DeviceServices.deviceOverviewService(
-        sn as string
+        sn as string,
       );
       if (device) {
         return sendResponse(res, 200, "Device Overview", device, "success");
       }
       return sendResponse(res, 200, "Device Overview", [], "success");
-    }
+    },
+  );
+
+  // get battery historical graph
+  public static getBatteryHistoricalGraph = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      const { sn, period, date } = req.query;
+
+      if (!sn || !period || !date) {
+        return next(
+          HttpError.missingParameters(
+            "Serial Number, period, and date fields are required!",
+          ),
+        );
+      }
+
+      const graphData: any =
+        await DeviceServices.getBatteryHistoricalGraphService(
+          sn as string,
+          period as string,
+          date as string,
+        );
+
+      return sendResponse(
+        res,
+        200,
+        "Battery Historical Graph",
+        graphData,
+        "success",
+      );
+    },
+  );
+
+  // get battery raw detail
+  public static getBatteryDetail = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      const { sn } = req.query;
+
+      if (!sn) {
+        return next(HttpError.missingParameters("Serial Number is required!"));
+      }
+
+      const detail: any = await DeviceServices.getBatteryDetailService(
+        sn as string,
+      );
+
+      return sendResponse(res, 200, "Battery Detail", detail || {}, "success");
+    },
   );
 }
 export default DeviceController;
