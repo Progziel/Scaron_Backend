@@ -1,16 +1,32 @@
 services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    networks:
+      - backend-network
+
   sacron_backend:
     build:
       context: .
-    image: sacron_backend:latest
-    container_name: sacron_backend_container
-    ports:
-      - "5000:5000"
     env_file:
       - .env
+    ports:
+      - "${PORT:?PORT must be set in .env}:${PORT:?PORT must be set in .env}"
     restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
     healthcheck:
-      test: ["CMD", "pm2", "ping"]
+      test: ["CMD", "node", "-e", "require('http').get('http://127.0.0.1:' + process.env.PORT + '/health', r => process.exit(r.statusCode === 200 ? 0 : 1)).on('error', () => process.exit(1))"]
       interval: 10s
       timeout: 5s
       retries: 3
@@ -20,3 +36,6 @@ services:
 networks:
   backend-network:
     driver: bridge
+
+volumes:
+  postgres-data:

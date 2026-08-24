@@ -2,34 +2,14 @@ FROM node:20-alpine
 
 WORKDIR /app
 
-# Install PM2 globally
-RUN npm install -g pm2
-
-# Copy dependency files first
 COPY package*.json ./
-RUN npm install
+RUN npm ci
 
 # Copy the entire project
 COPY . .
 
-# (IMPORTANT) Run build:schema + prisma generate
-RUN npm run gen
+RUN npm run gen && npm run build
 
-# Install ts-node to run TypeScript directly
-RUN npm install -g ts-node
+RUN sed -i 's/\r$//' entrypoint.sh && chmod +x entrypoint.sh
 
-EXPOSE 5000
-
-# PM2 ecosystem
-RUN echo '{\
-  "apps": [{\
-    "name": "app",\
-    "script": "src/app.ts",\
-    "interpreter": "ts-node",\
-    "instances": 1,\
-    "autorestart": true,\
-    "max_restarts": 10\
-  }]\
-}' > ecosystem.config.json
-
-CMD ["pm2-runtime", "ecosystem.config.json"]
+CMD ["./entrypoint.sh"]
