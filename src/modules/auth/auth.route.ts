@@ -24,5 +24,6 @@ router.get("/getAllUsers", checkToken, AuthController.getAllUsers);
 router.get("/activityLog", checkToken, AuthController.getActivityLog);
 router.get("/getDashboardCount", checkToken, AuthController.getDashboardCount);
 router.delete("/deleteUserById", checkToken, AuthController.deleteUserById);
+router.delete("/deleteUser", checkToken, AuthController.deleteUser);
 
 export default router;

@@ -331,6 +331,28 @@ class AuthServices {
     return updatedUser;
   };
 
+  /**==============================  Delete User  ============================== */
+  public static deleteUserService = async (payload: any) => {
+    const user = await AuthRepo.findById(payload.userId);
+    if (!user) throw HttpError.notFound("User not found");
+
+    const updatedUser = await AuthRepo.deleteUser(payload.userId);
+
+    // Log user update
+    await createLogs({
+      userId: payload.userId,
+      action: "Delete User",
+      logType: LogType.USER,
+      description: `User profile deleted for ${user.email}`,
+      logData: {
+        updatedFields: Object.keys(payload).filter((key) => key !== "userId"),
+        userId: payload.userId,
+      },
+    });
+
+    return updatedUser;
+  };
+
   /*===========================================================================================
                                 User Management 
   ===========================================================================================*/

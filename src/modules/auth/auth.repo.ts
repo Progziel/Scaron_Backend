@@ -57,7 +57,7 @@ class AuthRepo {
   /**==============================  Update Refresh Token  ============================== */
   public static updateRefreshToken = async (
     userId: string,
-    refreshToken: string
+    refreshToken: string,
   ) => {
     return prisma.userVerification.upsert({
       where: { userId },
@@ -70,7 +70,7 @@ class AuthRepo {
   public static saveResetOtp = async (
     userId: string,
     otp: number,
-    expiresAt: Date
+    expiresAt: Date,
   ) => {
     return prisma.userVerification.upsert({
       where: { userId },
@@ -97,7 +97,7 @@ class AuthRepo {
   /**==============================  Changed Password   ============================== */
   public static changePassword = async (
     userId: string,
-    newPassword: string
+    newPassword: string,
   ) => {
     return prisma.user.update({
       where: { id: userId },
@@ -127,13 +127,20 @@ class AuthRepo {
     // Filter out undefined and null values
     const cleanData = Object.fromEntries(
       Object.entries(rest).filter(
-        ([_, value]) => value !== null && value !== undefined && value !== ""
-      )
+        ([_, value]) => value !== null && value !== undefined && value !== "",
+      ),
     );
 
     return prisma.user.update({
       where: { id: userId },
       data: cleanData,
+    });
+  };
+
+  /**==============================  Delete User  ============================== */
+  public static deleteUser = async (userId: any) => {
+    return prisma.user.delete({
+      where: { id: userId },
     });
   };
 
@@ -144,11 +151,11 @@ class AuthRepo {
   /*===========================  Get Children Recursively   =========================== */
   public static async getChildrenRecursively(
     userId: string,
-    role?: Role
+    role?: Role,
   ): Promise<User[]> {
     // always fetch all children regardless of role
     const children = await prisma.user.findMany({
-      where: { parentId: userId ,isDeleted: false},
+      where: { parentId: userId, isDeleted: false },
       select: {
         id: true,
         email: true,
@@ -168,7 +175,7 @@ class AuthRepo {
       // recurse for deeper levels
       const childDescendants = await this.getChildrenRecursively(
         child.id,
-        role
+        role,
       );
       allChildren = [...allChildren, ...childDescendants];
     }
@@ -180,7 +187,7 @@ class AuthRepo {
   public static async userList(role: Role | null, user: User): Promise<User[]> {
     let list: any = await this.getChildrenRecursively(
       user.id,
-      role ?? undefined
+      role ?? undefined,
     );
     if (role === user.role)
       list.push({
@@ -197,7 +204,7 @@ class AuthRepo {
     userId: string,
     role?: Role,
     latitude?: number,
-    longitude?: number
+    longitude?: number,
   ): Promise<any[]> {
     const latRange = 0.1;
     const lonRange = 0.1;
@@ -256,7 +263,7 @@ class AuthRepo {
       // Recursively get descendants (no pagination)
       const childDescendants = await this.getChildrenRecursivelyAllLIST(
         child.id,
-        role
+        role,
       );
 
       allChildren = [...allChildren, ...childDescendants];
@@ -285,21 +292,21 @@ class AuthRepo {
       userId,
       role ?? undefined,
       latitude,
-      longitude
+      longitude,
     );
 
     // logger("allChildren", "info", IsActive);
     if (IsActive !== undefined) {
-      IsActive = IsActive === 'true'; 
+      IsActive = IsActive === "true";
       allChildren = allChildren.filter(
-        (user: any) => user.IsActive === IsActive
+        (user: any) => user.IsActive === IsActive,
       );
     }
     // logger("after filter", "info", allChildren);
 
     if (search) {
       allChildren = allChildren.filter((user: any) =>
-        user.fullName.toLowerCase().includes(search.toLowerCase())
+        user.fullName.toLowerCase().includes(search.toLowerCase()),
       );
     }
     // Pagination applied here globally
@@ -325,7 +332,7 @@ class AuthRepo {
       ...(user.role === "ADMIN" || user.role === "SUB_ADMIN"
         ? {
             distributor: forCount.filter(
-              (user: any) => user.role === "DISTRIBUTOR"
+              (user: any) => user.role === "DISTRIBUTOR",
             ).length,
           }
         : {}),
@@ -346,8 +353,8 @@ class AuthRepo {
               .length,
           }
         : {}),
-        Active : forCount.filter((user: any) => user.IsActive === true).length,
-        InActive : forCount.filter((user: any) => user.IsActive === false).length,
+      Active: forCount.filter((user: any) => user.IsActive === true).length,
+      InActive: forCount.filter((user: any) => user.IsActive === false).length,
     };
   }
 
@@ -475,13 +482,14 @@ class AuthRepo {
 
     // Create session objects with device information parsed from activity logs
     const sessions = userVerification.refreshToken.map((_, index) => {
-      const login = recentLogins[index] || recentLogins[recentLogins.length - 1];
-      
+      const login =
+        recentLogins[index] || recentLogins[recentLogins.length - 1];
+
       // Parse device information from login description
       let deviceInfo = "Unknown Device";
       let location = "Unknown Location";
       let userAgent = "Unknown Browser";
-      
+
       if (login?.description) {
         // Extract device info from description like "User logged in from Chrome on Windows (192.168.1.1) - Mozilla/5.0..."
         const description = login.description;
@@ -489,20 +497,20 @@ class AuthRepo {
         if (deviceMatch) {
           deviceInfo = deviceMatch[1];
         }
-        
+
         // Extract IP from description
         const ipMatch = description.match(/\(([^)]+)\)/);
         if (ipMatch) {
           location = ipMatch[1]; // Using IP as location for now
         }
-        
+
         // Extract user agent from description (after the dash)
         const userAgentMatch = description.match(/ - (.+)$/);
         if (userAgentMatch) {
           userAgent = userAgentMatch[1];
         }
       }
-      
+
       return {
         sessionId: `session_${index + 1}`,
         deviceInfo,
@@ -516,7 +524,11 @@ class AuthRepo {
   }
 
   /*===========================  Logout Single Device   =========================== */
-  public static async logoutSingleDevice(userId: string, refreshToken: string, clearFcmToken: boolean = false) {
+  public static async logoutSingleDevice(
+    userId: string,
+    refreshToken: string,
+    clearFcmToken: boolean = false,
+  ) {
     // Get current refresh tokens
     const userVerification = await prisma.userVerification.findUnique({
       where: { userId },
@@ -539,7 +551,7 @@ class AuthRepo {
 
     // Remove the specific refresh token
     const updatedRefreshTokens = userVerification.refreshToken.filter(
-      (token) => token !== refreshToken
+      (token) => token !== refreshToken,
     );
 
     // Update the user verification with the new refresh token array
@@ -566,7 +578,6 @@ class AuthRepo {
   public static async pushDataToServerData(data: any) {
     return prisma.thirdPartyUserData.create({
       data,
-      
     });
   }
 }

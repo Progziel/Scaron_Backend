@@ -18,7 +18,6 @@ import {
 import AuthServices from "./auth.services";
 
 class AuthController {
-  
   /**==============================  Register New User  ============================== */
   public static register = asyncHandler(
     async (req: Request, res: Response, next: NextFunction) => {
@@ -33,7 +32,7 @@ class AuthController {
 
       const user = await AuthServices.registerService(
         value as registerInterface,
-        reqUser
+        reqUser,
       );
 
       return sendResponse(
@@ -41,9 +40,9 @@ class AuthController {
         201,
         "User registered successfully",
         user,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   /**==============================  Login User  ============================== */
@@ -59,7 +58,7 @@ class AuthController {
       }
       const result = await AuthServices.loginService(value, req);
       return sendResponse(res, 200, "Login successful", result, "success");
-    }
+    },
   );
 
   /**==============================  Forget Password  ============================== */
@@ -72,7 +71,7 @@ class AuthController {
       }
       const result = await AuthServices.forgotPasswordService(email);
       return sendResponse(res, 200, "OTP sent successfully", result, "success");
-    }
+    },
   );
 
   /**==============================  Verify OTP  ============================== */
@@ -89,9 +88,9 @@ class AuthController {
         200,
         result.message,
         result.data || [],
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   /**==============================  Reset Password  ============================== */
@@ -110,7 +109,7 @@ class AuthController {
       }
       const result = await AuthServices.resetPasswordService(value);
       return sendResponse(res, 200, result.message, [], "success");
-    }
+    },
   );
 
   /**==============================  Changed Password   ============================== */
@@ -122,10 +121,10 @@ class AuthController {
       const result = await AuthServices.changePasswordService(
         userId,
         oldPassword,
-        newPassword
+        newPassword,
       );
       return sendResponse(res, 200, result.message, [], "success");
-    }
+    },
   );
 
   /**==============================  Get User By Id   ============================== */
@@ -142,9 +141,9 @@ class AuthController {
         200,
         "User fetched successfully",
         user,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   /*=========================== Refresh Token =========================== */
@@ -153,17 +152,16 @@ class AuthController {
       const { refreshToken } = req.body;
       if (!refreshToken)
         next(HttpError.validationError("Refresh Token is required"));
-      const result: String = await AuthServices.refreshTokenService(
-        refreshToken
-      );
+      const result: String =
+        await AuthServices.refreshTokenService(refreshToken);
       return sendResponse(
         res,
         200,
         "Token refreshed successfully",
         result,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   /*=========================== Update User =========================== */
@@ -184,9 +182,9 @@ class AuthController {
         200,
         "User updated successfully",
         getUserData(user),
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   /*===========================================================================================
@@ -203,9 +201,9 @@ class AuthController {
         200,
         "User list fetched successfully",
         users,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   public static getAllUsers = asyncHandler(
@@ -226,7 +224,7 @@ class AuthController {
       }
 
       if (role == "All") role = null;
-      
+
       const users = await AuthServices.userListFlowService({
         role: role as Role,
         userId: userId as string,
@@ -244,9 +242,9 @@ class AuthController {
         200,
         "User list fetched successfully",
         users,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   public static getActivityLog = asyncHandler(
@@ -269,9 +267,9 @@ class AuthController {
         200,
         "Activity Log fetched successfully",
         activityLog,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   public static getDashboardCount = asyncHandler(
@@ -287,9 +285,9 @@ class AuthController {
         200,
         "Dashboard Count fetched successfully",
         stats,
-        "success"
+        "success",
       );
-    }
+    },
   );
 
   public static deleteUserById = asyncHandler(
@@ -305,9 +303,28 @@ class AuthController {
         200,
         "User deleted successfully",
         user,
-        "success"
+        "success",
       );
-    }
+    },
+  );
+
+  public static deleteUser = asyncHandler(
+    async (req: Request, res: Response, next: NextFunction) => {
+      const userId = req.user.id;
+      if (!userId) return next(HttpError.badRequest("User ID is required"));
+
+      const user = await AuthServices.deleteUserService({
+        userId,
+      });
+      
+      return sendResponse(
+        res,
+        200,
+        "User deleted successfully",
+        user,
+        "success",
+      );
+    },
   );
 
   /**==============================  Logout All Devices  ============================== */
@@ -315,14 +332,8 @@ class AuthController {
     async (req: Request, res: Response, next: NextFunction) => {
       const userId = (req as any).user.id; // populated by checkToken
       const result = await AuthServices.logoutAllDevicesService(userId);
-      return sendResponse(
-        res,
-        200,
-        result.message,
-        [],
-        "success"
-      );
-    }
+      return sendResponse(res, 200, result.message, [], "success");
+    },
   );
 
   /**==============================  Get Active Sessions  ============================== */
@@ -330,14 +341,8 @@ class AuthController {
     async (req: Request, res: Response, next: NextFunction) => {
       const userId = (req as any).user.id; // populated by checkToken
       const result = await AuthServices.getActiveSessionsService(userId);
-      return sendResponse(
-        res,
-        200,
-        result.message,
-        result,
-        "success"
-      );
-    }
+      return sendResponse(res, 200, result.message, result, "success");
+    },
   );
 
   /**==============================  Logout Single Device  ============================== */
@@ -354,18 +359,11 @@ class AuthController {
         userId,
         refreshToken,
         clearFcmToken,
-        req
+        req,
       );
 
-      return sendResponse(
-        res,
-        200,
-        result.message,
-        result,
-        "success"
-      );
-    }
+      return sendResponse(res, 200, result.message, result, "success");
+    },
   );
-  
 }
 export default AuthController;
