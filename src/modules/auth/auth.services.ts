@@ -340,7 +340,6 @@ class AuthServices {
 
     // Log user update
     await createLogs({
-      userId: payload.userId,
       action: "Delete User",
       logType: LogType.USER,
       description: `User profile deleted for ${user.email}`,

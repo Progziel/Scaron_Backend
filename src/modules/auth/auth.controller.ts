@@ -316,14 +316,8 @@ class AuthController {
       const user = await AuthServices.deleteUserService({
         userId,
       });
-      
-      return sendResponse(
-        res,
-        200,
-        "User deleted successfully",
-        user,
-        "success",
-      );
+
+      return sendResponse(res, 200, "User deleted successfully", {}, "success");
     },
   );
 
