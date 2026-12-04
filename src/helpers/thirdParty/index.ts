@@ -3508,7 +3508,7 @@ export const deleteInverterInfo = async (
   let config = {
     method: "post",
     maxBodyLength: Infinity,
-    url: "http://www.cloudinverter.net/dist/server/api/CodeIgniter/index.php/OpenAPI/v1/Openapi/deleteInverterInfo",
+    url: `${CLOUD_BASEURL}/OpenAPI/v1/Openapi/deleteInverterInfo`,
     headers: {
       ...data.getHeaders(),
     },

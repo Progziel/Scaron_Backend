@@ -16,6 +16,7 @@ import {
   deleteDatalogger,
   insertDatalogger,
   deleteInverterInfo,
+  InvertersOfPlant,
   getInverterDetailInfoBySN,
   getHybridInfoBySN,
   getHybridDetailInfoBySN,
@@ -49,13 +50,22 @@ class DeviceService {
     const plant = await DeviceRepo.getPlantByIdRepo(plantId);
     if (!plant) throw new HttpError("Plant does not exist", "not-found", 404);
 
+    // Normalize SN/DSN for inverters (SEnergy stores GoodsID without hyphens)
+    const normalizedSn =
+      deviceType === "INVERTER" ? sn.replace(/-/g, "").trim() : sn.trim();
+    const normalizedDsn = dsn
+      ? deviceType === "INVERTER"
+        ? dsn.replace(/-/g, "").trim()
+        : dsn.trim()
+      : undefined;
+
     // check device exists
-    const device = await DeviceRepo.checkDeviceRepo(sn);
+    const device = await DeviceRepo.checkDeviceRepo(normalizedSn);
     if (device) throw new HttpError("Device already exists", "conflict", 409);
 
     if (deviceType === "BATTERY") {
       const date = new Date().toISOString().split("T")[0];
-      const batteryResponse = await getBatteryDeviceData(sn, date);
+      const batteryResponse = await getBatteryDeviceData(normalizedSn, date);
 
       if (!batteryResponse || batteryResponse.code === -4001) {
         throw new HttpError(
@@ -66,77 +76,94 @@ class DeviceService {
       }
     } else {
       const memberID = process.env.MONITOR_ACCOUNT_ID as string;
+      const groupAutoId = plant.AutoId || "";
 
-      // Step 1: Try to add/bind the inverter to the plant directly
-      let bind = await insertInverterInfo(memberID, plant.AutoId || "", sn);
-      logger("insertInverterInfo (first attempt) response", bind);
-
-      // Step 2: If binding failed, the inverter may already be registered elsewhere.
-      //         Delete it from the platform first, then retry binding.
-      if (bind.status === false) {
-        logger(
-          "Binding failed — attempting deleteInverterInfo before retry...",
-        );
-
-        const deleteResult = await deleteInverterInfo(memberID, sn);
-        logger("deleteInverterInfo result", deleteResult);
-
-        // Retry binding after deletion
-        bind = await insertInverterInfo(memberID, plant.AutoId || "", sn);
-        logger("insertInverterInfo (retry after delete) response", bind);
-
-        // If retry also fails, throw error
-        if (bind.status === false) {
-          createLogs({
-            userId: user.id,
-            action: "Binding Device to external system",
-            logType: LogType.DEVICE,
-            logData: {
-              deviceType: deviceType,
-              sn: sn,
-              plantId: plantId,
-              customerId: plant.customerId,
-            },
-            description: `Device SN: ${sn} failed to bind to Plant: ${plant.name} by ${user.email}`,
-          });
-          const senergyReason =
-            bind?.message ||
-            bind?.msg ||
-            bind?.error ||
-            (typeof bind === "string" ? bind : JSON.stringify(bind));
-          throw new HttpError(
-            senergyReason
-              ? `Inverter binding failed on SEnergy: ${senergyReason}`
-              : "Inverter does not exist on main account",
-            "external-api-error",
-            500,
+      // Step 1: If a datalogger SN (dsn) is provided, bind it to the plant first
+      if (normalizedDsn) {
+        try {
+          const dataloggerBind = await insertDatalogger(
+            memberID,
+            groupAutoId,
+            normalizedDsn,
           );
+          logger("insertDatalogger response", dataloggerBind);
+        } catch (dlError: any) {
+          logger("insertDatalogger warning", dlError?.message || dlError);
         }
       }
 
-      // Step 3: Bind the Datalogger -- NEED TO DISSCUSS TO RESOLVE
-      // const dataloggerId = dsn || sn;
-      // const dataloggerBind = await insertDatalogger(
-      //   memberID,
-      //   plant.AutoId || "",
-      //   dataloggerId
-      // );
+      // Step 2: Try to add/bind the inverter to the plant directly
+      let bind = await insertInverterInfo(memberID, groupAutoId, normalizedSn);
+      logger("insertInverterInfo (first attempt) response", bind);
 
-      // if (dataloggerBind && dataloggerBind.status === false) {
-      //   throw new HttpError(
-      //     `Failed to add datalogger to Power Station (Plant). ${dataloggerBind.message || ""}`,
-      //     "external-api-error",
-      //     500,
-      //   );
-      // }
+      // Step 3: If binding failed, check if the inverter is already on this plant,
+      //         or delete it from the account and retry binding.
+      if (bind?.status === false) {
+        let alreadyOnPlant = false;
+        try {
+          const plantInverters = await InvertersOfPlant(memberID, groupAutoId);
+          alreadyOnPlant = Boolean(
+            plantInverters?.AllInverterList?.some(
+              (inv: any) => inv?.GoodsID === normalizedSn,
+            ),
+          );
+        } catch (listError: any) {
+          logger("InvertersOfPlant check warning", listError?.message || listError);
+        }
+
+        if (alreadyOnPlant) {
+          logger(
+            `Inverter ${normalizedSn} is already bound to plant ${groupAutoId} on SEnergy; proceeding to save in DB.`,
+          );
+        } else {
+          logger(
+            "Binding failed — attempting deleteInverterInfo before retry...",
+          );
+
+          const deleteResult = await deleteInverterInfo(memberID, normalizedSn);
+          logger("deleteInverterInfo result", deleteResult);
+
+          // Retry binding after deletion
+          bind = await insertInverterInfo(memberID, groupAutoId, normalizedSn);
+          logger("insertInverterInfo (retry after delete) response", bind);
+
+          // If retry also fails, throw error with SEnergy's response
+          if (bind?.status === false) {
+            createLogs({
+              userId: user.id,
+              action: "Binding Device to external system",
+              logType: LogType.DEVICE,
+              logData: {
+                deviceType: deviceType,
+                sn: normalizedSn,
+                plantId: plantId,
+                customerId: plant.customerId,
+              },
+              description: `Device SN: ${normalizedSn} failed to bind to Plant: ${plant.name} by ${user.email}`,
+            });
+            const senergyReason =
+              bind?.message ||
+              bind?.msg ||
+              bind?.error ||
+              (typeof bind === "string" ? bind : JSON.stringify(bind));
+            throw new HttpError(
+              senergyReason
+                ? `Inverter binding failed on SEnergy: ${senergyReason}`
+                : "Inverter does not exist on main account",
+              "external-api-error",
+              500,
+            );
+          }
+        }
+      }
     }
 
     const newDevice = await DeviceRepo.addDeviceRepo(
       deviceType,
-      sn,
+      normalizedSn,
       plantId,
       plant.customerId,
-      dsn,
+      normalizedDsn,
     );
 
     await createLogs({
