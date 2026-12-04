@@ -11,13 +11,13 @@ export const io = new Server(httpServer);
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true }));
 
-// const corsOptions = {
-//   origin: ["http://217.65.145.67", "http://localhost:5000"],
-//   methods: ["GET", "POST", "PUT", "DELETE"],
-//   allowedHeaders: ["Content-Type", "Authorization"],
-// };
-// app.use(cors(corsOptions));
-app.use(cors());
+const corsOptions = {
+  origin: ["http://217.65.145.67", "http://localhost:5000", "https://eliosconnect.ca"],
+  methods: ["GET", "POST", "PUT", "DELETE"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+};
+app.use(cors(corsOptions));
+// app.use(cors());
 
 app.get("/", (req: Request, res: Response, next: NextFunction) => {
   res.send("<h1><U><I><B>Server is running...</U></I></B></h1>");
