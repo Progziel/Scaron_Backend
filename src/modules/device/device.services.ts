@@ -99,8 +99,15 @@ class DeviceService {
             },
             description: `Device SN: ${sn} failed to bind to Plant: ${plant.name} by ${user.email}`,
           });
+          const senergyReason =
+            bind?.message ||
+            bind?.msg ||
+            bind?.error ||
+            (typeof bind === "string" ? bind : JSON.stringify(bind));
           throw new HttpError(
-            "Inverter does not exist on main account",
+            senergyReason
+              ? `Inverter binding failed on SEnergy: ${senergyReason}`
+              : "Inverter does not exist on main account",
             "external-api-error",
             500,
           );
