@@ -8,16 +8,35 @@ export const app = express();
 const httpServer = createServer(app);
 export const io = new Server(httpServer);
 
+const allowedOrigins = [
+  "http://217.65.145.67",
+  "https://eliosconnect.ca",
+  "https://www.eliosconnect.ca",
+];
+
+const corsOptions: cors.CorsOptions = {
+  origin: (origin, callback) => {
+    // Allow requests with no origin (mobile apps, curl, Postman)
+    if (!origin) return callback(null, true);
+
+    // Allow listed production origins or any localhost/127.0.0.1 debug port
+    const isLocalhost = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+    if (allowedOrigins.includes(origin) || isLocalhost) {
+      return callback(null, true);
+    }
+
+    return callback(new Error(`Not allowed by CORS: ${origin}`));
+  },
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization"],
+  credentials: true,
+};
+
+app.use(cors(corsOptions));
+app.options("*", cors(corsOptions));
+
 app.use(express.json({ limit: "50mb" }));
 app.use(express.urlencoded({ extended: true }));
-
-const corsOptions = {
-  origin: ["http://217.65.145.67", "http://localhost:5000", "https://eliosconnect.ca"],
-  methods: ["GET", "POST", "PUT", "DELETE"],
-  allowedHeaders: ["Content-Type", "Authorization"],
-};
-app.use(cors(corsOptions));
-// app.use(cors());
 
 app.get("/", (req: Request, res: Response, next: NextFunction) => {
   res.send("<h1><U><I><B>Server is running...</U></I></B></h1>");
